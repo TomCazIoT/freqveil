@@ -114,8 +114,18 @@ pub fn embed_bits(
         });
     }
 
+    // With non-overlapping blocks, only the blocks that carry bits need to be
+    // transformed; the remaining samples are copied unchanged. Overlapping
+    // configurations are processed as a whole.
+    let prefix = if config.hop_size() == config.block_size() {
+        prefix_len(samples.len(), config, blocks_for_bits(bits.len(), config))
+    } else {
+        samples.len()
+    };
+    let (head, tail) = samples.split_at(prefix);
+
     let transform = BlockDct::new(config).map_err(StegoError::Transform)?;
-    let mut spectrum = transform.analyze(samples).map_err(StegoError::Transform)?;
+    let mut spectrum = transform.analyze(head).map_err(StegoError::Transform)?;
 
     let mut bit_iter = bits.iter();
     'blocks: for block_index in 0..spectrum.block_count() {
@@ -130,9 +140,17 @@ pub fn embed_bits(
         }
     }
 
-    transform
+    let mut output = transform
         .synthesize(&spectrum)
-        .map_err(StegoError::Transform)
+        .map_err(StegoError::Transform)?;
+    output
+        .try_reserve_exact(tail.len())
+        .map_err(|source| DspError::Allocation {
+            count: tail.len(),
+            source,
+        })?;
+    output.extend_from_slice(tail);
+    Ok(output)
 }
 
 /// Extracts a test payload from AC coefficients of block DCTs.
@@ -141,8 +159,33 @@ pub fn extract(
     config: BlockDctConfig,
     quantization_step: f64,
 ) -> Result<TestPayload, StegoError> {
-    let bits = extract_bits(samples, config, quantization_step)?;
+    // Two passes over a prefix only: the header gives the length, which gives
+    // the number of blocks to analyse. The rest of the signal is never read.
+    let header_blocks = blocks_for_bits(HEADER_LEN * 8, config);
+    let header_prefix = prefix_len(samples.len(), config, header_blocks);
+    let header_bits = extract_bits(&samples[..header_prefix], config, quantization_step)?;
+    let needed_bits = declared_payload_bits(&header_bits)?;
+
+    let prefix = prefix_len(samples.len(), config, blocks_for_bits(needed_bits, config));
+    let bits = extract_bits(&samples[..prefix], config, quantization_step)?;
     decode_payload_from_bits(&bits)
+}
+
+/// Number of blocks needed to carry `bits` bits (one bit per AC coefficient).
+pub(crate) fn blocks_for_bits(bits: usize, config: BlockDctConfig) -> usize {
+    bits.div_ceil(config.block_size().saturating_sub(1).max(1))
+}
+
+/// Length of the signal prefix that contains the first `blocks` blocks,
+/// bounded by `sample_count`.
+pub(crate) fn prefix_len(sample_count: usize, config: BlockDctConfig, blocks: usize) -> usize {
+    if blocks == 0 {
+        return 0;
+    }
+    (blocks - 1)
+        .saturating_mul(config.hop_size())
+        .saturating_add(config.block_size())
+        .min(sample_count)
 }
 
 /// Extracts raw embedded bits from AC coefficients of complete block DCTs.
@@ -174,6 +217,17 @@ pub fn extract_bits(
 /// declared length is used, so a signal without payload is reported as
 /// [`StegoError::NoPayload`].
 pub(crate) fn decode_payload_from_bits(bits: &[u8]) -> Result<TestPayload, StegoError> {
+    let needed_bits = declared_payload_bits(bits)?;
+    if needed_bits > bits.len() {
+        return Err(StegoError::TruncatedPayload);
+    }
+    let payload_bytes = bits_to_bytes(&bits[..needed_bits])?;
+    TestPayload::decode(&payload_bytes).map_err(StegoError::Payload)
+}
+
+/// Validates the header carried by the first bits and returns the total
+/// number of bits of the encoded payload.
+fn declared_payload_bits(bits: &[u8]) -> Result<usize, StegoError> {
     let header_bits = HEADER_LEN * 8;
     if bits.len() < header_bits {
         return Err(StegoError::MissingPayload);
@@ -189,15 +243,7 @@ pub(crate) fn decode_payload_from_bits(bits: &[u8]) -> Result<TestPayload, Stego
     let needed_bytes = OVERHEAD_BYTES
         .checked_add(declared_length)
         .ok_or(StegoError::SizeOverflow)?;
-    let needed_bits = needed_bytes
-        .checked_mul(8)
-        .ok_or(StegoError::SizeOverflow)?;
-    if needed_bits > bits.len() {
-        return Err(StegoError::TruncatedPayload);
-    }
-
-    let payload_bytes = bits_to_bytes(&bits[..needed_bits])?;
-    TestPayload::decode(&payload_bytes).map_err(StegoError::Payload)
+    needed_bytes.checked_mul(8).ok_or(StegoError::SizeOverflow)
 }
 
 #[cfg(test)]
@@ -282,6 +328,22 @@ mod tests {
         let extracted =
             extract(&rounded, config, QUANTIZATION_STEP).expect("extraction should succeed");
         assert_eq!(extracted, payload);
+    }
+
+    #[test]
+    fn samples_after_the_payload_blocks_are_copied_unchanged() {
+        let config = BlockDctConfig::rectangular(64).expect("valid config");
+        let samples: Vec<f64> = signal(64 * 100).iter().map(|v| v * 1000.0).collect();
+        let bits: Vec<u8> = (0..63 * 3 + 5).map(|i| (i % 2) as u8).collect();
+
+        let stego = embed_bits(&samples, &bits, config, QUANTIZATION_STEP).expect("embed");
+        assert_eq!(stego.len(), samples.len());
+        // 194 bits need 4 blocks; samples from block 4 onwards are bit-exact.
+        assert_eq!(&stego[4 * 64..], &samples[4 * 64..]);
+        assert_ne!(&stego[..64], &samples[..64]);
+
+        let extracted = extract_bits(&stego[..4 * 64], config, QUANTIZATION_STEP).expect("bits");
+        assert_eq!(&extracted[..bits.len()], &bits[..]);
     }
 
     #[test]

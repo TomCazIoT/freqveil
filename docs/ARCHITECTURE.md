@@ -19,6 +19,8 @@ expose huit modules indépendants de la CLI :
 - `pipeline`, qui assemble chiffrement, cadre v2, répartition par canal,
   insertion QIM et vérification. `encode`, `decode` et `analyze` l'utilisent,
   de sorte que la capacité annoncée et l'encodeur partagent le même calcul.
+  Il ne transforme que les blocs utiles : préfixe de chaque canal pour
+  l'insertion, en-tête puis cadre pour l'extraction.
 
 La comparaison de qualité est exposée par `compare`. La robustesse reste
 accessible par l'exemple `robustness`. Aucun profil n'est défini.

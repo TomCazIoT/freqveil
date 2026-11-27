@@ -9,7 +9,14 @@
 >   `tests/format_compat.rs` et `src/pipeline.rs`. P1-1 et les points §3.6,
 >   §4 et §5 (logique métier dans la CLI) sont résolus. La signature en clair
 >   (§2, détectabilité) est conservée volontairement, et documentée.
-> - Restent ouverts : P1-3 (module de robustesse) et les lots C, D et E.
+> - **Lot C** appliqué : traitement limité aux blocs utiles (§3.1). La sortie
+>   est construite en `i32`, ce qui porte le pic mémoire d'environ
+>   43 octets/échantillon à environ 8 octets/échantillon (§3.2). Les bits ne
+>   sont matérialisés que pour le payload (§3.3). La DCT n'est planifiée que
+>   sur des préfixes (§3.4). Mesures dans `docs/ALGORITHMS.md`. La lecture WAV
+>   (`hound`) est désormais le poste dominant. La méthode FFT, accessible
+>   seulement par l'API, traite encore tout le signal.
+> - Restent ouverts : P1-3 (module de robustesse) et les lots D et E.
 
 ## Contexte
 

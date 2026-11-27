@@ -248,6 +248,32 @@ l'échelle, n'est pas robuste au rééchantillonnage ni au recadrage, et
 survit à un bruit faible et à la troncature lorsque le payload tient dans le
 préfixe conservé. Ils sont des mesures sur un jeu de test, pas une promesse.
 
+## Performances mesurées
+
+Le pipeline ne transforme que les blocs utiles. `encode` analyse et resynthétise
+les `ceil(bits / 63)` premiers blocs, répartis entre les canaux, et copie les
+autres échantillons tels quels. Les tests garantissent que ces échantillons
+sont identiques au bit près. `decode` lit d'abord les blocs de l'en-tête
+(16 octets, soit 3 blocs), puis seulement ceux du cadre annoncé. Le coût dépend
+donc de la taille du payload, et non de la durée du fichier.
+
+Mesures de bout en bout de la CLI sur un WAV stéréo 16 bits de 5 minutes à
+44,1 kHz (50 Mio, 26,5 M échantillons), avec un message de 15 octets, en build
+release. Le pic RSS est mesuré par `wait4`, sur 3 essais :
+
+| Commande | Avant (commit du lot B) | Après | Pic RSS avant | Pic RSS après |
+| --- | ---: | ---: | ---: | ---: |
+| `encode` | 3,0 à 3,3 s | 0,77 à 0,89 s | 1 140 Mio | 206 Mio |
+| `decode` | 1,0 à 1,3 s | 0,50 à 0,58 s | 432 Mio | 124 Mio |
+| `analyze` | 0,48 s | 0,49 s | 104 Mio | 104 Mio |
+
+`cargo run --release --example pipeline_bench` mesure le pipeline seul, sur le
+même signal en mémoire : `encode` environ 93 ms, dont environ 36 ms pour
+Argon2id ; extraction sans mot de passe environ 24 µs ; déchiffrement environ
+36 ms. Le temps restant de la CLI vient de la lecture et de l'écriture WAV
+(`hound`, environ 0,5 s pour 50 Mio). C'est désormais le poste dominant. Ces
+valeurs dépendent de la machine : ce sont des mesures, pas des garanties.
+
 ## Limites
 
 - La DCT est appliquée indépendamment à chaque bloc ; ce n'est pas une MDCT.

@@ -76,10 +76,11 @@ stderr ; les données extraites sont écrites dans le fichier indiqué par
 L'API Rust `freqveil::audio::PcmAudio` lit et écrit les WAV PCM entiers
 mono/stéréo de 8, 16, 24 ou 32 bits. Les échantillons sont conservés sans
 conversion numérique. Les WAV IEEE float et les autres nombres de canaux
-sont refusés. Les échantillons lus sont limités à 512 Mio en `i32`. Le pipeline
-`encode` crée plusieurs copies en `f64` : le pic mémoire réel atteint environ
-dix fois cette taille. Le traitement par blocs en streaming n'est pas encore
-disponible. L'écriture refuse
+sont refusés. Les échantillons lus sont limités à 512 Mio en `i32`. `encode` ne
+transforme que les blocs qui portent le payload et garde une copie `i32` du
+signal : le pic mémoire est d'environ deux fois la taille des échantillons.
+`decode` n'analyse que les blocs de l'en-tête et du payload. La lecture WAV
+reste entièrement en mémoire, sans streaming. L'écriture refuse
 d'écraser un fichier existant.
 
 L'API Rust `freqveil::dsp` fournit une DCT-II/III orthonormée et une
@@ -109,6 +110,13 @@ même configuration que l'insertion. Voir `docs/FORMAT.md` et
 
 L'API Rust `freqveil::mp3` encode et décode le MP3 via `rusty_mp3` pour les
 études de robustesse. Voir `docs/ALGORITHMS.md`.
+
+Pour mesurer les performances du pipeline (signal stéréo de 5 minutes en
+mémoire) :
+
+```sh
+cargo run --release --example pipeline_bench
+```
 
 Pour mesurer la robustesse synthétique :
 

@@ -23,9 +23,10 @@ use crate::audio::{AudioError, PcmAudio};
 use crate::crypto::{self, CryptoError};
 use crate::dsp::{BlockDctConfig, DspError};
 use crate::steganography::{
-    bits_to_bytes, bytes_to_bits, embed_bits, extract, extract_bits, BitError, CarrierTransform,
+    bits_to_bytes, bytes_to_bits, embed_bits, extract_bits, BitError, CarrierTransform,
     ChannelLayout, EmbeddedFrame, FrameError, FrameParams, PayloadError, StegoError, TestPayload,
-    FRAME_HEADER_LEN, FRAME_OVERHEAD_BYTES, QUANTIZATION_STEP,
+    FRAME_HEADER_LEN, FRAME_OVERHEAD_BYTES, FRAME_VERSION, HEADER_LEN as V1_HEADER_LEN,
+    OVERHEAD_BYTES as V1_OVERHEAD_BYTES, QUANTIZATION_STEP,
 };
 
 /// `log2` of the block size used by format version 2.
@@ -220,19 +221,47 @@ pub fn encode(audio: &PcmAudio, data: &[u8], password: &[u8]) -> Result<Encoded,
     }
 
     let config = block_config()?;
-    let channels = deinterleave(audio);
-    let per_channel_bits = distribute_bits(&bits, channels.len(), BITS_PER_BLOCK);
-    let mut stego_channels = Vec::with_capacity(channels.len());
-    for (samples, channel_bits) in channels.iter().zip(per_channel_bits.iter()) {
-        stego_channels.push(embed_bits(samples, channel_bits, config, capacity.step)?);
-    }
-    let stego_samples = interleave(&stego_channels)?;
+    let channel_count = usize::from(audio.channels());
+    let frames = audio.samples().len() / channel_count;
+    let per_channel_bits = distribute_bits(&bits, channel_count, BITS_PER_BLOCK);
 
-    let (stego_audio, clipped) = PcmAudio::from_f64_samples_saturating(
+    // Only the leading blocks that carry bits are transformed. Every other
+    // sample is copied unchanged, which keeps the cost proportional to the
+    // payload size instead of the file length.
+    let (minimum, maximum) = pcm_range(audio.bits_per_sample());
+    let mut output = copy_samples(audio.samples())?;
+    let mut clipped = 0usize;
+    let mut peak = 0.0_f64;
+    for (channel, channel_bits) in per_channel_bits.iter().enumerate() {
+        let prefix_frames = channel_bits
+            .len()
+            .div_ceil(BITS_PER_BLOCK)
+            .saturating_mul(BLOCK_SIZE)
+            .min(frames);
+        if prefix_frames == 0 {
+            continue;
+        }
+        let samples = channel_prefix(audio, channel, prefix_frames);
+        let stego = embed_bits(&samples, channel_bits, config, capacity.step)?;
+        for (frame, value) in stego.iter().enumerate() {
+            if !value.is_finite() {
+                return Err(PipelineError::VerificationFailed);
+            }
+            peak = peak.max(value.abs());
+            let rounded = value.round();
+            let bounded = rounded.clamp(minimum, maximum);
+            if bounded != rounded {
+                clipped += 1;
+            }
+            // `bounded` is integral and inside the range of the bit depth.
+            output[frame * channel_count + channel] = bounded as i32;
+        }
+    }
+    let stego_audio = PcmAudio::new(
         audio.channels(),
         audio.sample_rate(),
         audio.bits_per_sample(),
-        &stego_samples,
+        output,
     )?;
 
     let verified = matches!(read_v2(&stego_audio), Ok(Some(ref read)) if *read == frame);
@@ -240,7 +269,7 @@ pub fn encode(audio: &PcmAudio, data: &[u8], password: &[u8]) -> Result<Encoded,
         if clipped > 0 {
             return Err(PipelineError::Clipping {
                 clipped,
-                reduction_db: required_reduction_db(&stego_samples, audio.bits_per_sample()),
+                reduction_db: (20.0 * (peak / maximum).log10()).max(0.1),
             });
         }
         return Err(PipelineError::VerificationFailed);
@@ -281,22 +310,20 @@ pub fn decode(audio: &PcmAudio, password: &[u8]) -> Result<Vec<u8>, PipelineErro
 
 /// Reads a version 2 frame. Returns `Ok(None)` when no version 2 header is
 /// present, so that the caller can try version 1.
+///
+/// Only the blocks holding the header, then the blocks holding the declared
+/// frame, are analysed.
 fn read_v2(audio: &PcmAudio) -> Result<Option<EmbeddedFrame>, PipelineError> {
     let config = block_config()?;
     let step = step_for(audio.bits_per_sample());
-    let channels = deinterleave(audio);
-    let mut per_channel_bits = Vec::with_capacity(channels.len());
-    for samples in &channels {
-        per_channel_bits.push(extract_bits(samples, config, step)?);
-    }
-    let bits = gather_bits(&per_channel_bits, BITS_PER_BLOCK);
 
     let header_bits = FRAME_HEADER_LEN * 8;
+    let bits = read_v2_bits(audio, config, step, header_bits)?;
     if bits.len() < header_bits {
         return Ok(None);
     }
     let header = bits_to_bytes(&bits[..header_bits])?;
-    if EmbeddedFrame::peek_version(&header) != Some(crate::steganography::FRAME_VERSION) {
+    if EmbeddedFrame::peek_version(&header) != Some(FRAME_VERSION) {
         return Ok(None);
     }
 
@@ -312,6 +339,7 @@ fn read_v2(audio: &PcmAudio) -> Result<Option<EmbeddedFrame>, PipelineError> {
     let needed_bits = EmbeddedFrame::encoded_len_for(data_len)
         .and_then(|bytes| bytes.checked_mul(8))
         .ok_or(PipelineError::SizeOverflow)?;
+    let bits = read_v2_bits(audio, config, step, needed_bits)?;
     if needed_bits > bits.len() {
         return Err(PipelineError::Stego(StegoError::TruncatedPayload));
     }
@@ -319,52 +347,97 @@ fn read_v2(audio: &PcmAudio) -> Result<Option<EmbeddedFrame>, PipelineError> {
     Ok(Some(EmbeddedFrame::decode(&frame_bytes)?))
 }
 
-/// Reads a version 1 payload (interleaved samples, `Q = 16`).
+/// Extracts the first `wanted` bits in version 2 order, or every available
+/// bit if the file is shorter.
+fn read_v2_bits(
+    audio: &PcmAudio,
+    config: BlockDctConfig,
+    step: f64,
+    wanted: usize,
+) -> Result<Vec<u8>, PipelineError> {
+    let channel_count = usize::from(audio.channels());
+    let frames = audio.samples().len() / channel_count;
+    let blocks_per_channel = wanted.div_ceil(BITS_PER_BLOCK).div_ceil(channel_count);
+    let prefix_frames = blocks_per_channel.saturating_mul(BLOCK_SIZE).min(frames);
+    let mut per_channel = Vec::with_capacity(channel_count);
+    for channel in 0..channel_count {
+        let samples = channel_prefix(audio, channel, prefix_frames);
+        per_channel.push(extract_bits(&samples, config, step)?);
+    }
+    Ok(gather_bits(&per_channel, BITS_PER_BLOCK))
+}
+
+/// Reads a version 1 payload (interleaved samples, `Q = 16`), analysing only
+/// the blocks holding the header, then the blocks holding the payload.
 fn read_v1(audio: &PcmAudio) -> Result<Option<TestPayload>, PipelineError> {
-    match extract(&audio.to_f64_samples(), block_config()?, QUANTIZATION_STEP) {
-        Ok(payload) => Ok(Some(payload)),
-        Err(StegoError::NoPayload | StegoError::MissingPayload) => Ok(None),
-        Err(StegoError::Payload(PayloadError::UnsupportedVersion(_))) => Ok(None),
-        Err(error) => Err(error.into()),
-    }
-}
+    let config = block_config()?;
+    let samples = audio.samples();
 
-/// Level reduction, in dB, that would bring the peak back to full scale.
-fn required_reduction_db(samples: &[f64], bits_per_sample: u16) -> f64 {
-    let full_scale = ((1_i64 << (bits_per_sample - 1)) - 1) as f64;
-    let peak = samples.iter().fold(0.0_f64, |peak, v| peak.max(v.abs()));
-    (20.0 * (peak / full_scale).log10()).max(0.1)
-}
-
-/// Splits interleaved PCM samples into one `f64` buffer per channel.
-fn deinterleave(audio: &PcmAudio) -> Vec<Vec<f64>> {
-    let channels = usize::from(audio.channels());
-    let frames = audio.samples().len() / channels;
-    let mut output = vec![Vec::with_capacity(frames); channels];
-    for frame in audio.samples().chunks_exact(channels) {
-        for (channel, sample) in output.iter_mut().zip(frame) {
-            channel.push(f64::from(*sample));
-        }
+    let header_bits = V1_HEADER_LEN * 8;
+    let bits = read_v1_bits(samples, config, header_bits)?;
+    if bits.len() < header_bits {
+        return Ok(None);
     }
-    output
-}
-
-/// Interleaves per-channel buffers of equal length.
-fn interleave(channels: &[Vec<f64>]) -> Result<Vec<f64>, PipelineError> {
-    let frames = channels.first().map_or(0, Vec::len);
-    if channels.iter().any(|channel| channel.len() != frames) {
-        return Err(PipelineError::SizeOverflow);
+    let header = bits_to_bytes(&bits[..header_bits])?;
+    if EmbeddedFrame::peek_version(&header) != Some(1) {
+        return Ok(None);
     }
-    let total = frames
-        .checked_mul(channels.len())
+    let (_, data_len) = TestPayload::validate_header(&header)?;
+
+    let needed_bits = data_len
+        .checked_add(V1_OVERHEAD_BYTES)
+        .and_then(|bytes| bytes.checked_mul(8))
         .ok_or(PipelineError::SizeOverflow)?;
-    let mut output = Vec::with_capacity(total);
-    for index in 0..frames {
-        for channel in channels {
-            output.push(channel[index]);
-        }
+    let bits = read_v1_bits(samples, config, needed_bits)?;
+    if needed_bits > bits.len() {
+        return Err(PipelineError::Stego(StegoError::TruncatedPayload));
     }
+    let payload_bytes = bits_to_bytes(&bits[..needed_bits])?;
+    Ok(Some(TestPayload::decode(&payload_bytes)?))
+}
+
+fn read_v1_bits(
+    samples: &[i32],
+    config: BlockDctConfig,
+    wanted: usize,
+) -> Result<Vec<u8>, PipelineError> {
+    let prefix = wanted
+        .div_ceil(BITS_PER_BLOCK)
+        .saturating_mul(BLOCK_SIZE)
+        .min(samples.len());
+    let converted: Vec<f64> = samples[..prefix].iter().map(|s| f64::from(*s)).collect();
+    Ok(extract_bits(&converted, config, QUANTIZATION_STEP)?)
+}
+
+/// Inclusive PCM range of a bit depth, as `f64`.
+fn pcm_range(bits_per_sample: u16) -> (f64, f64) {
+    let half = 1_i64 << (bits_per_sample.clamp(1, 32) - 1);
+    (-half as f64, (half - 1) as f64)
+}
+
+/// Copies the interleaved samples, reporting allocation failure.
+fn copy_samples(samples: &[i32]) -> Result<Vec<i32>, PipelineError> {
+    let mut output = Vec::new();
+    output
+        .try_reserve_exact(samples.len())
+        .map_err(|source| DspError::Allocation {
+            count: samples.len(),
+            source,
+        })?;
+    output.extend_from_slice(samples);
     Ok(output)
+}
+
+/// First `frames` samples of one channel, as `f64`.
+fn channel_prefix(audio: &PcmAudio, channel: usize, frames: usize) -> Vec<f64> {
+    audio
+        .samples()
+        .iter()
+        .skip(channel)
+        .step_by(usize::from(audio.channels()))
+        .take(frames)
+        .map(|sample| f64::from(*sample))
+        .collect()
 }
 
 /// Splits a bit stream into per-channel streams: chunk `i` of

@@ -156,3 +156,14 @@ fn refuses_to_overwrite_existing_output() {
         original_bytes
     );
 }
+
+#[test]
+fn saturating_conversion_clips_and_counts() {
+    let (audio, clipped) =
+        PcmAudio::from_f64_samples_saturating(1, 48_000, 8, &[-200.0, -128.4, 0.6, 127.4, 300.0])
+            .expect("conversion should succeed");
+    assert_eq!(audio.samples(), &[-128, -128, 1, 127, 127]);
+    assert_eq!(clipped, 2);
+    assert!(PcmAudio::from_f64_samples_saturating(1, 48_000, 16, &[f64::NAN]).is_err());
+    assert!(PcmAudio::from_f64_samples_saturating(1, 48_000, 0, &[0.0]).is_err());
+}

@@ -4,6 +4,17 @@ Les changements notables du projet sont consignés ici.
 
 ## [Non publié]
 
+### Performance (lot C de l'audit)
+
+- `encode` ne transforme plus que les blocs qui portent le payload ; les autres
+  échantillons sont copiés au bit près. La sortie est construite directement
+  en `i32`, sans copie `f64` complète du signal.
+- `decode` et `steganography::extract` lisent l'en-tête, puis seulement les
+  blocs du payload annoncé.
+- Mesure sur un WAV stéréo de 5 min : `encode` passe de 3,1 s à 0,8 s et de
+  1 140 Mio à 206 Mio ; `decode` passe de 1,1 s à 0,5 s et de 432 Mio à 124 Mio.
+- Nouvel exemple `pipeline_bench`.
+
 ### Format embarqué version 2 (lot B de l'audit)
 
 - `encode` écrit le format v2 ; `decode` lit les versions 2 et 1.
