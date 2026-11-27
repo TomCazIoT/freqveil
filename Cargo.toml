@@ -1,0 +1,12 @@
+[package]
+name = "freqveil"
+version = "0.1.0"
+edition = "2021"
+description = "A command-line laboratory for audio steganography experiments"
+license = "MIT"
+readme = "README.md"
+
+[dependencies]
+clap = { version = "4.5", features = ["derive"] }
+hound = "=3.5.1"
+thiserror = "2.0"
