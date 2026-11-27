@@ -44,6 +44,12 @@ CRC-32 de détection de corruption, pas une authentification cryptographique.
 L'extraction suppose le même alignement et la même configuration que
 l'insertion. Voir `docs/FORMAT.md` et `docs/ALGORITHMS.md`.
 
+L'API Rust `freqveil::crypto` fournit un conteneur chiffré Argon2id/AES-256-GCM
+avec sel et nonce aléatoires, paramètres bornés et authentification de
+l'en-tête. Les vecteurs connus Argon2id et AES-256-GCM sont vérifiés par les
+tests. Voir `docs/SECURITY.md` et `docs/FORMAT.md`. Le conteneur n'est pas
+encore relié au payload ni à la stéganographie.
+
 ## Contrôles qualité
 
 ```sh
@@ -58,10 +64,10 @@ pull requests.
 
 ## Feuille de route
 
-La prochaine étape prévue est l'intégration cryptographique AES-256-GCM et
-Argon2id, puis les commandes `encode`/`decode` et l'analyse de capacité. Ces
-éléments sont des travaux futurs, pas des capacités disponibles dans cette
-version.
+La prochaine étape prévue est l'intégration du payload de test avec le
+conteneur chiffré, puis les commandes `encode`/`decode` et l'analyse de
+capacité. Ces éléments sont des travaux futurs, pas des capacités disponibles
+dans cette version.
 
 Les limites de sécurité, de format et d'algorithmes seront documentées au
 fur et à mesure de leur implémentation. La stéganographie ne garantit ni

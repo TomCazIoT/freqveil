@@ -51,3 +51,14 @@ Les changements notables du projet sont consignés ici.
 - Ajout des tests aller-retour sur signaux `f64`, WAV PCM 16 bits mono et WAV
   PCM 8 bits stéréo.
 - Aucun chiffrement ni authentification cryptographique n'est fourni.
+
+## [Non publié] - Conteneur cryptographique
+
+- Ajout du module `freqveil::crypto` avec Argon2id et AES-256-GCM.
+- Ajout du format de conteneur `FVCR` avec sel, nonce, paramètres Argon2id,
+  longueur et tag, authentifiés comme données associées.
+- Ajout de la validation des paramètres et des bornes avant dérivation.
+- Ajout des tests de vecteurs connus Argon2id et AES-256-GCM, d'aller-retour,
+  de mauvais mot de passe, d'altération et d'en-têtes invalides.
+- Le conteneur n'est pas encore relié au payload de test ni à la
+  stéganographie.

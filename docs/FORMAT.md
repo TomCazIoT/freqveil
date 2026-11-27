@@ -104,6 +104,45 @@ le décodeur doit utiliser la même configuration et le même alignement que
 l'encodeur. Un signal sans payload ou une configuration différente produit une
 erreur de format ou de CRC.
 
+## Conteneur chiffré
+
+Le module `freqveil::crypto` définit un conteneur chiffré indépendant du
+payload de test. Tous les champs multi-octets sont en little-endian.
+
+| Offset | Taille | Champ | Valeur |
+| ---: | ---: | --- | --- |
+| 0 | 4 | Signature | `FVCR` |
+| 4 | 1 | Version | `1` |
+| 5 | 1 | KDF | `0` = Argon2id |
+| 6 | 1 | Chiffrement | `0` = AES-256-GCM |
+| 7 | 1 | Réservé | `0` |
+| 8 | 4 | `m_cost` Argon2id | KiB |
+| 12 | 4 | `t_cost` Argon2id | itérations |
+| 16 | 4 | `p_cost` Argon2id | parallélisme |
+| 20 | 16 | Sel | aléatoire |
+| 36 | 12 | Nonce | aléatoire |
+| 48 | 8 | Longueur du ciphertext | `u64`, octets |
+| 56 | `N` | Ciphertext + tag | AES-GCM, tag de 16 octets |
+
+Taille fixe de surcharge : `HEADER_LEN + TAG_LEN = 56 + 16 = 72` octets.
+
+Les 56 octets d'en-tête sont utilisés comme données associées (AAD) pour
+AES-GCM, y compris la longueur du ciphertext. Un en-tête ou un ciphertext
+altéré provoque un échec de déchiffrement.
+
+Validation :
+
+- longueur totale au moins 72 octets ;
+- signature `FVCR` ;
+- version, KDF et chiffrement connus ;
+- champ réservé à zéro ;
+- paramètres Argon2id dans les bornes et valides selon Argon2 ;
+- longueur déclarée égale à la longueur réelle du ciphertext ;
+- authentification AES-GCM.
+
+Un mauvais mot de passe et une altération produisent la même erreur générique,
+sans distinguer la cause.
+
 ## Compatibilité
 
 Seule la version 1 est prise en charge. Les versions inconnues sont rejetées

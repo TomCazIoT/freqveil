@@ -2,34 +2,74 @@
 
 ## État actuel
 
-Cette version ne chiffre, ne déchiffre et n'insère aucune donnée dans un signal
-audio. Elle définit un payload de test non chiffré, avec un CRC-32. Ce CRC
-détecte les corruptions accidentelles ; il ne fournit ni confidentialité ni
-authentification. Un tiers peut lire les données et recalculer le CRC après
-modification. Le payload de test ne doit pas être utilisé pour protéger un
-secret.
+Le module `freqveil::crypto` implémente un conteneur chiffré :
 
-Aucun mot de passe n'est encore accepté. Aucune clé n'est dérivée ou stockée.
+- dérivation de clé : Argon2id ;
+- chiffrement authentifié : AES-256-GCM ;
+- sel de 16 octets et nonce de 12 octets générés avec `getrandom` ;
+- paramètres Argon2id stockés dans l'en-tête et authentifiés comme données
+  associées ;
+- tag d'authentification AES-GCM de 128 bits.
 
-## Objectifs prévus
+Le payload de test `freqveil::steganography` reste non chiffré. Aucune
+commande CLI n'accepte encore de mot de passe et aucune donnée n'est insérée
+dans un signal audio. Le conteneur est une brique cryptographique testée, pas
+encore un outil de protection de contenu.
 
-Le cahier des charges prévoit Argon2id pour la dérivation de clé et
-AES-256-GCM pour le chiffrement authentifié, via des bibliothèques
-maintenues. Leur intégration devra valider et borner les paramètres avant
-consommation de ressources, employer un sel et un nonce générés de façon
-sûre, et traiter ensemble les erreurs de mot de passe incorrect et de
-ciphertext altéré. Les métadonnées critiques devront être authentifiées comme
-données associées.
+## Dérivation de clé
 
-Le chiffrement ne rend pas la présence des données invisible; la
-stéganographie ne garantit pas la résistance à l'analyse ni aux
-transformations audio. Ces objectifs ne sont pas encore implémentés ni
-évalués.
+- Algorithme : Argon2id, version `0x13`.
+- Sel : 16 octets aléatoires, propre à chaque chiffrement.
+- Sortie : 32 octets, utilisés comme clé AES-256.
+- Paramètres par défaut : `m = 19456` KiB, `t = 2`, `p = 1`.
+- Bornes acceptées par l'application : `m <= 262144` KiB, `1 <= t <= 10`,
+  `1 <= p <= 16`, avec les contraintes d'Argon2 (`m >= 8 * p`).
+- Les paramètres sont validés avant toute allocation importante. Un paramètre
+  invalide provoque une erreur sans dérivation.
 
-## Limites du payload de test
+## Chiffrement
 
-- Signature et CRC-32 seulement : pas de confidentialité, pas d'authenticité.
-- Le CRC-32 est linéaire et non cryptographique ; il ne résiste pas à une
-  modification volontaire.
-- Les données sont stockées en clair dans le payload encodé.
-- Le format ne doit pas être présenté comme un mécanisme de sécurité.
+- Algorithme : AES-256-GCM.
+- Nonce : 12 octets aléatoires, unique pour la clé considérée.
+- Données associées : l'en-tête complet du conteneur, y compris la longueur
+  du ciphertext.
+- Tag : 128 bits, produit et vérifié par AES-GCM.
+
+La réutilisation d'un nonce avec la même clé est évitée par la génération
+aléatoire du sel et du nonce à chaque chiffrement. La probabilité de collision
+est négligeable pour les volumes visés ; aucune contre-mesure supplémentaire
+n'est implémentée.
+
+## Format du conteneur
+
+Le format est documenté dans `docs/FORMAT.md`. Il contient la signature, la
+version, les identifiants d'algorithme, les paramètres Argon2id, le sel, le
+nonce, la longueur du ciphertext et le ciphertext avec son tag.
+
+Les métadonnées critiques sont authentifiées comme AAD. Un mot de passe
+incorrect et un ciphertext ou un en-tête altéré produisent la même erreur
+générique, sans révéler la cause.
+
+## Vérification
+
+- Vecteur connu Argon2id (mot de passe `password`, sel `somesalt`,
+  `m = 65536`, `t = 2`, `p = 1`) ;
+- Vecteur connu AES-256-GCM (vecteur NIST, plaintext vide) ;
+- aller-retour avec paramètres par défaut et personnalisés ;
+- mauvais mot de passe ;
+- altération du ciphertext et de l'en-tête ;
+- en-têtes invalides ou tronqués ;
+- bornes des paramètres.
+
+Ces tests vérifient l'intégration, pas la résistance à une attaque réelle.
+
+## Limites
+
+- Le conteneur n'est pas encore relié au payload de test ni à la
+  stéganographie.
+- Aucun mot de passe n'est demandé à l'utilisateur et aucun fichier n'est
+  protégé.
+- La stéganographie ne rend pas la présence des données invisible ; le
+  chiffrement ne rend pas l'analyse stéganographique inutile.
+- Aucune garantie de sécurité absolue n'est fournie.
+- `cargo audit` et `cargo deny` n'ont pas été lancés.

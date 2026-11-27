@@ -3,14 +3,15 @@
 ## État actuel
 
 La CLI minimale (`src/main.rs`, `src/cli.rs`) expose l'aide et la version via
-`clap`. La bibliothèque (`src/lib.rs`) expose trois modules indépendants de la
+`clap`. La bibliothèque (`src/lib.rs`) expose quatre modules indépendants de la
 CLI :
 
 - `audio::PcmAudio`, qui lit et écrit des fichiers WAV PCM entiers en mémoire ;
 - `dsp`, qui fournit une DCT-II/III orthonormée et une transformée par blocs
   avec fenêtrage et recouvrement ;
 - `steganography`, qui définit le payload de test non chiffré, la conversion
-  octets/bits et le calcul de capacité.
+  octets/bits, le calcul de capacité et l'insertion/extraction QIM ;
+- `crypto`, qui fournit un conteneur chiffré Argon2id/AES-256-GCM.
 
 La cryptographie et l'analyse ne sont pas encore reliées à la CLI. Aucun
 payload n'est encore inséré dans un signal audio ni extrait.
@@ -60,6 +61,18 @@ Le module `steganography` prépare et transporte le payload :
 Le format et les règles de validation sont documentés dans `docs/FORMAT.md`.
 Le CRC-32 n'est pas une authentification cryptographique ; voir
 `docs/SECURITY.md`.
+
+## Cryptographie
+
+Le module `crypto` fournit un conteneur indépendant :
+
+- `crypto::encrypt` et `crypto::encrypt_with_params` ;
+- `crypto::decrypt` ;
+- `CryptoParams` avec bornes et validation ;
+- dérivation Argon2id et AES-256-GCM avec AAD sur l'en-tête.
+
+Le module ne dépend ni de la CLI ni du DSP. Le conteneur n'est pas encore
+relié au payload de test ni à la stéganographie.
 
 ## Cible progressive
 
