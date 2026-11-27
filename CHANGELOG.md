@@ -70,6 +70,14 @@ Les changements notables du projet sont consignés ici.
 - Ajout des hypothèses explicites et du test de cohérence entre `analyze` et
   `encode`.
 
+## [Non publié] - Analyse de qualité
+
+- Ajout de la commande CLI `compare`.
+- Ajout du calcul de MSE, de SNR, de la différence de niveau et de l'erreur
+  absolue maximale sur le préfixe commun.
+- Ajout des tests unitaires et d'intégration pour les métriques et les formats
+  incompatibles.
+
 ## [Non publié] - Conteneur cryptographique
 
 - Ajout du module `freqveil::crypto` avec Argon2id et AES-256-GCM.

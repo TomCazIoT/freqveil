@@ -5,6 +5,7 @@ use std::process;
 
 use clap::{Parser, Subcommand};
 
+use freqveil::analysis::compare_audio;
 use freqveil::audio::PcmAudio;
 use freqveil::crypto;
 use freqveil::dsp::{BlockDct, BlockDctConfig};
@@ -41,6 +42,13 @@ enum Commands {
         password_stdin: bool,
         #[arg(long)]
         force: bool,
+    },
+    /// Compare two WAV files.
+    Compare {
+        #[arg(long)]
+        original: PathBuf,
+        #[arg(long)]
+        modified: PathBuf,
     },
     /// Analyze the steganographic capacity of a WAV file.
     Analyze {
@@ -89,6 +97,7 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
             password_stdin,
             force,
         ),
+        Commands::Compare { original, modified } => compare(&original, &modified),
         Commands::Analyze { input } => analyze(&input),
         Commands::Decode {
             input,
@@ -254,6 +263,49 @@ fn analyze(input: &Path) -> Result<(), Box<dyn std::error::Error>> {
         "hypotheses: one bit per AC coefficient; Q=16; no quality or robustness reduction; \
          no redundancy or error correction."
     );
+    Ok(())
+}
+
+fn compare(original_path: &Path, modified_path: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let original = PcmAudio::read_wav(original_path)?;
+    let modified = PcmAudio::read_wav(modified_path)?;
+    let comparison = compare_audio(&original, &modified)?;
+
+    println!("original: {}", original_path.display());
+    println!("modified: {}", modified_path.display());
+    println!(
+        "format: {} channel(s), {} Hz, {} bits",
+        original.channels(),
+        original.sample_rate(),
+        original.bits_per_sample()
+    );
+    println!(
+        "duration: original {:.6} s, modified {:.6} s",
+        comparison.original_duration_seconds, comparison.modified_duration_seconds
+    );
+    println!(
+        "alignment: {} of {} original samples compared",
+        comparison.compared_samples, comparison.original_samples
+    );
+    if comparison.original_samples != comparison.modified_samples {
+        println!("warning: input lengths differ; metrics use the common prefix");
+    }
+    println!("RMS original: {:.6}", comparison.original_rms);
+    println!("RMS modified: {:.6}", comparison.modified_rms);
+    println!("level difference: {:.6} dB", comparison.level_difference_db);
+    println!("MSE: {:.6}", comparison.mse);
+    if comparison.snr_db.is_infinite() {
+        println!("SNR: inf dB");
+    } else {
+        println!("SNR: {:.6} dB", comparison.snr_db);
+    }
+    println!("max absolute error: {:.6}", comparison.max_absolute_error);
+    println!();
+    println!("definitions:");
+    println!("  MSE = mean((modified - original)^2)");
+    println!("  SNR = 10 * log10(sum(original^2) / sum((modified - original)^2))");
+    println!("  level difference = 20 * log10(RMS(modified) / RMS(original))");
+    println!("limits: MSE and SNR measure sample error, not perceived audio quality.");
     Ok(())
 }
 

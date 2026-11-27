@@ -127,6 +127,20 @@ même configuration de blocs est utilisée. Aucun balayage de synchronisation
 n'est implémenté : un signal sans payload produit une erreur de format ou de
 CRC. Les données sont lues dans l'ordre des blocs et des coefficients AC.
 
+## Métriques de qualité
+
+La commande `compare` calcule sur le préfixe commun de deux signaux PCM de même
+format :
+
+- `MSE = (1/N) * somme_{i=0}^{N-1} (y[i] - x[i])^2` ;
+- `SNR = 10 * log10(somme x[i]^2 / somme (y[i] - x[i])^2)` en dB ;
+- différence de niveau = `20 * log10(RMS(y) / RMS(x))` en dB ;
+- erreur absolue maximale.
+
+Ces métriques mesurent l'erreur d'échantillon. Elles ne représentent pas la
+qualité perçue et ne tiennent pas compte de l'alignement temporel au-delà du
+préfixe commun. Un SNR infini est affiché lorsque l'erreur est nulle.
+
 ## Limites
 
 - La DCT est appliquée indépendamment à chaque bloc ; ce n'est pas une MDCT.
