@@ -36,6 +36,8 @@ fn main() {
         Transform::ResampleNearest(0.5),
         Transform::ResampleNearest(2.0),
         Transform::ToMono,
+        Transform::Mp3 { bitrate_kbps: 128 },
+        Transform::Mp3 { bitrate_kbps: 64 },
     ];
 
     let results = measure_dct(&audio, &payload, config, QUANTIZATION_STEP, &transforms);

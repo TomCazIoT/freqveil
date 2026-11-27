@@ -12,6 +12,7 @@ expose six modules indépendants de la CLI :
 - `steganography`, qui définit le payload de test non chiffré, la conversion
   octets/bits, le calcul de capacité et l'insertion/extraction QIM ;
 - `crypto`, qui fournit un conteneur chiffré Argon2id/AES-256-GCM ;
+- `mp3`, qui encode et décode le MP3 via `rusty_mp3` ;
 - `robustness`, qui applique des transformations audio et mesure le taux
   d'erreur binaire pour une méthode donnée ;
 - `analysis`, qui compare deux signaux PCM.

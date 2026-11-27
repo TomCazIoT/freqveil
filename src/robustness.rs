@@ -1,5 +1,6 @@
 use crate::audio::PcmAudio;
 use crate::dsp::BlockDctConfig;
+use crate::mp3;
 use crate::steganography::bytes_to_bits;
 use crate::steganography::{embed, extract, extract_bits, TestPayload};
 
@@ -13,6 +14,7 @@ pub enum Transform {
     ResampleNearest(f64),
     ToMono,
     ToStereo,
+    Mp3 { bitrate_kbps: u32 },
 }
 
 #[derive(Clone, Debug)]
@@ -117,6 +119,9 @@ pub fn apply_transform(transform: &Transform, audio: &PcmAudio) -> Result<PcmAud
             } else {
                 return Err("unsupported channel count".to_string());
             }
+        }
+        Transform::Mp3 { bitrate_kbps } => {
+            return mp3::mp3_roundtrip(audio, *bitrate_kbps).map_err(|error| error.to_string());
         }
         Transform::ToStereo => {
             if channels == 2 {

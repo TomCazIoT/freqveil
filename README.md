@@ -93,6 +93,9 @@ authentification cryptographique. L'extraction suppose le même alignement et la
 même configuration que l'insertion. Voir `docs/FORMAT.md` et
 `docs/ALGORITHMS.md`.
 
+L'API Rust `freqveil::mp3` encode et décode le MP3 via `rusty_mp3` pour les
+études de robustesse. Voir `docs/ALGORITHMS.md`.
+
 Pour mesurer la robustesse synthétique :
 
 ```sh

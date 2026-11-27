@@ -6,11 +6,12 @@ Le module `freqveil::dsp` fournit une DCT orthonormée, une transformée par
 blocs avec fenêtre rectangulaire ou sinus et une transformée de Fourier par
 blocs. Le module `freqveil::steganography` définit le payload de test non
 chiffré, le modèle de capacité et l'insertion/extraction QIM dans les
-coefficients DCT ou FFT. Le module `freqveil::robustness` applique des
-transformations audio et mesure le taux d'erreur binaire. Aucune synchronisation
-par balayage et aucune mesure de robustesse réelle au-delà des transformations
-synthétiques listées ne sont encore disponibles. Le format de payload et la
-capacité sont décrits dans `docs/FORMAT.md`.
+coefficients DCT ou FFT. Le module `freqveil::mp3` encode et décode le MP3 via
+`rusty_mp3`. Le module `freqveil::robustness` applique des transformations
+audio, dont la compression MP3, et mesure le taux d'erreur binaire. Aucune
+synchronisation par balayage et aucune mesure de robustesse réelle au-delà
+des transformations synthétiques listées ne sont encore disponibles. Le format
+de payload et la capacité sont décrits dans `docs/FORMAT.md`.
 
 ## DCT-II / DCT-III orthonormée
 
@@ -154,6 +155,17 @@ La reconstruction prend la partie réelle de la FFT inverse et divise par `N`.
 La méthode est moins dense et n'a pas été évaluée pour la robustesse ou la
 qualité perçue.
 
+## MP3
+
+Le module `freqveil::mp3` utilise `rusty_mp3` 1.2.2 pour encoder et décoder
+le MP3 (MPEG-1/2/2.5 Layer III). L'encodage convertit les échantillons PCM
+entiers en `f32` dans `[-1, 1]`, encode en CBR, puis le décodage restitue
+des échantillons `f32`. La conversion retourne du PCM entier.
+
+La compression MP3 modifie le signal et la longueur (délai et bourrage de
+l'encodeur). La méthode n'est pas bit-exacte et n'est pas robuste avec les
+paramètres actuels : le BER mesuré est d'environ 0,40 pour 128 et 64 kbps.
+
 ## Robustesse mesurée
 
 Mesures obtenues avec `cargo run --release --example robustness` sur un signal
@@ -172,6 +184,8 @@ synthétique de 8192 échantillons, DCT rectangulaire `N = 64`, `Q = 16` :
 | Rééchantillonnage ×0,5 | 0,4919 | non |
 | Rééchantillonnage ×2,0 | 0,4879 | non |
 | Conversion mono | 0,0000 | oui |
+| MP3 128 kbps | 0,3992 | non |
+| MP3 64 kbps | 0,3992 | non |
 
 Ces résultats montrent que la QIM à pas fixe n'est pas invariante à
 l'échelle, n'est pas robuste au rééchantillonnage ni au recadrage, et
@@ -187,6 +201,7 @@ préfixe conservé. Ils sont des mesures sur un jeu de test, pas une promesse.
   rééchantillonnage ou au recadrage.
 - La FFT expérimentale a une capacité plus faible et n'a pas été évaluée pour
   la robustesse.
-- La compression avec pertes (MP3/AAC) n'a pas été testée.
+- La compression MP3 a été testée avec `rusty_mp3` : le payload n'est pas
+  récupéré avec la QIM à pas fixe actuelle.
 - Aucun profil `quality`, `balanced` ou `robust` n'est encore défini avec un
   comportement mesuré.

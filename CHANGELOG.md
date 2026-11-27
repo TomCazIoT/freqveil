@@ -88,6 +88,13 @@ Les changements notables du projet sont consignés ici.
 - Ajout de l'exemple `robustness` avec les résultats mesurés.
 - Aucun profil mesuré n'est encore défini.
 
+## [Non publié] - MP3
+
+- Ajout du module `freqveil::mp3` avec encodage et décodage MP3 via
+  `rusty_mp3` 1.2.2.
+- Ajout de la compression MP3 à la suite de robustesse synthétique.
+- Mesure : le payload n'est pas récupéré avec la QIM à pas fixe actuelle.
+
 ## [Non publié] - Conteneur cryptographique
 
 - Ajout du module `freqveil::crypto` avec Argon2id et AES-256-GCM.
