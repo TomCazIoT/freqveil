@@ -2,15 +2,93 @@
 
 ## État actuel
 
-Aucun algorithme DSP ou stéganographique n'est implémenté. La bibliothèque
-peut lire et réécrire des échantillons WAV PCM entiers sans transformation;
-le binaire CLI fournit toujours uniquement `--help` et `--version`.
+Le module `freqveil::dsp` fournit une DCT orthonormée et une transformée par
+blocs avec fenêtre rectangulaire ou sinus. Aucune insertion de données, aucune
+synchronisation, aucun chiffrement et aucune mesure de qualité ou de robustesse
+ne sont encore implémentés.
 
-## Direction prévue
+## DCT-II / DCT-III orthonormée
 
-Le cahier des charges donne la priorité à une DCT par blocs, après le
-jalon de lecture/écriture WAV PCM. Avant toute insertion de données, la
-convention de transformée, les fenêtres, le recouvrement, la normalisation,
-les coefficients, le codage des bits, la synchronisation et la reconstruction
-devront être définis et testés. Cette direction n'est pas une fonctionnalité
-disponible.
+Pour un bloc de `N` échantillons `x[n]`, avec `n = 0..N-1`, la DCT-II
+orthonormée est définie par :
+
+```text
+X[0] = sqrt(1/N) * somme_{n=0}^{N-1} x[n]
+X[k] = sqrt(2/N) * somme_{n=0}^{N-1} x[n] cos(pi (n + 1/2) k / N),  1 <= k < N
+```
+
+La transformée inverse est la DCT-III orthonormée :
+
+```text
+x[n] = sqrt(1/N) X[0]
+     + sqrt(2/N) * somme_{k=1}^{N-1} X[k] cos(pi (n + 1/2) k / N)
+```
+
+Propriétés :
+
+- la paire est orthonormée et conserve l'énergie :
+  `somme_n x[n]^2 = somme_k X[k]^2` ;
+- la reconstruction est exacte à l'erreur flottante près ;
+- aucun facteur d'échelle supplémentaire n'est laissé à l'appelant.
+
+Implémentation : la crate `rustdct` 0.7.1 calcule les DCT-II et DCT-III non
+normalisées en `O(N log N)`. Le module applique les facteurs ci-dessus pour
+obtenir la forme orthonormée. `rustdct` est distribuée sous licence MIT ou
+Apache-2.0.
+
+## Blocs, fenêtres et recouvrement
+
+Deux configurations sont exposées :
+
+- `BlockDctConfig::rectangular(N)` : blocs de `N` échantillons, saut `H = N`,
+  fenêtre `w[n] = 1`. Les blocs ne se recouvrent pas.
+- `BlockDctConfig::sine_overlap(N)` : `N` pair, saut `H = N/2`, fenêtre
+  `w[n] = sin(pi (n + 1/2) / N)`. Les blocs se recouvrent à 50 %.
+
+Analyse du bloc `b` :
+
+1. former `x_b[n] = s[b H + n] * w[n]`, avec des zéros au-delà de la fin du
+   signal ;
+2. appliquer la DCT-II orthonormée.
+
+Synthèse :
+
+1. appliquer la DCT-III orthonormée au bloc de coefficients ;
+2. multiplier par la même fenêtre `w[n]` ;
+3. recouvrement-addition dans la sortie ;
+4. diviser chaque échantillon par la somme des `w[n]^2` des blocs qui le
+   couvrent.
+
+La dernière étape normalise aussi les bords, où un seul bloc contribue. Sans
+elle, la fenêtre sinus réduirait l'amplitude au début et à la fin. Les
+échantillons de bord ont un poids `w[n]^2` faible ; la division amplifie donc
+légèrement l'erreur flottante. La longueur d'origine est conservée dans le
+spectre et la synthèse restitue exactement cette longueur, y compris lorsque le
+signal n'est pas un multiple de `N`. Le remplissage du dernier bloc n'est jamais
+écrit dans la sortie.
+
+Aucune taille de bloc ni aucun profil n'est imposé par défaut : la
+configuration est explicite.
+
+## Erreurs numériques mesurées
+
+Mesures obtenues avec `cargo run --release --example dsp_error` sur un signal
+synthétique de 10 000 échantillons :
+
+| Transformation | Tailles mesurées | Erreur absolue maximale |
+| --- | --- | ---: |
+| DCT aller-retour | 2, 3, 4, 5, 8, 16, 32, 64, 128, 256, 1024 | 5.6e-17 à 5.6e-16 |
+| Blocs rectangulaires | 16, 64, 256, 1024 | 4.4e-16 à 7.8e-16 |
+| Blocs sinus 50 % | 16, 64, 256, 1024 | 5.0e-16 à 5.0e-14 |
+
+Ces valeurs sont des mesures sur un jeu de test, pas une garantie universelle.
+Les tests d'intégration imposent des seuils de `1e-10` pour les blocs
+rectangulaires et `1e-9` pour les blocs sinus.
+
+## Limites
+
+- La DCT est appliquée indépendamment à chaque bloc ; ce n'est pas une MDCT.
+- Aucun coefficient n'est encore sélectionné, quantifié ou modifié.
+- La capacité, la qualité audio et la robustesse ne sont pas mesurées.
+- La fenêtre sinus et le recouvrement ne constituent pas une promesse de
+  robustesse face à une compression avec pertes.

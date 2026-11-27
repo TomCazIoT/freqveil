@@ -16,3 +16,14 @@ Les changements notables du projet sont consignés ici.
 - Refus des WAV IEEE float, des formats de canaux non pris en charge et de
 	l'écrasement d'un fichier existant.
 - Ajout d'une limite de 512 Mio pour les données PCM en mémoire.
+
+## [Non publié] - Laboratoire DSP
+
+- Ajout du module `freqveil::dsp` avec une DCT-II/III orthonormée via la crate
+  `rustdct` 0.7.1.
+- Ajout de la transformée par blocs avec fenêtre rectangulaire ou sinus à
+  50 % de recouvrement, recouvrement-addition et normalisation aux bords.
+- Ajout des tests de reconstruction, de Parseval, des cas connus et des
+  erreurs de configuration.
+- Ajout de l'exemple `dsp_error` pour mesurer l'erreur numérique de
+  reconstruction.
