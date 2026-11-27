@@ -93,6 +93,12 @@ mesure d'erreur :
 cargo run --release --example dsp_error
 ```
 
+L'API Rust `freqveil::pipeline` assemble la chaîne complète utilisée par la CLI.
+Elle écrit le format embarqué **v2** : canaux traités séparément, pas de
+quantification relatif à la pleine échelle (16 en 16 bits, 4096 en 24 bits) et
+paramètres enregistrés dans l'en-tête. Elle relit aussi les fichiers v1. Un
+fichier v2 en 24 bits reste décodable après conversion en 16 bits.
+
 L'API Rust `freqveil::steganography` fournit le format du payload de test
 versionné (`FVTP`), la conversion octets/bits MSB-first, le calcul de capacité
 et l'insertion/extraction QIM dans les coefficients DCT ou FFT, avec le pas
@@ -139,7 +145,6 @@ freqveil --version
 - La compression MP3 n'est pas supportée par `encode`/`decode`.
 - Les métriques de qualité mesurent l'erreur d'échantillon, pas la perception.
 - Aucun traitement audio par blocs en streaming.
-- En stéréo, l'insertion opère sur le flux entrelacé L/R.
 - La présence d'un payload est détectable par qui connaît l'algorithme
   (signature en clair). Voir `docs/SECURITY.md`.
 - Un audit complet et le plan de remédiation sont dans `docs/AUDIT.md`.

@@ -91,10 +91,22 @@ pub fn embed(
     config: BlockDctConfig,
     quantization_step: f64,
 ) -> Result<Vec<f64>, StegoError> {
-    let available_bits = embedding_capacity(samples, config)?.coefficient_bits();
-
     let encoded = payload.encode()?;
     let bits = bytes_to_bits(&encoded)?;
+    embed_bits(samples, &bits, config, quantization_step)
+}
+
+/// Embeds raw bits into the AC coefficients of complete block DCTs.
+///
+/// Bits fill the AC coefficients `1..N` of block 0, then block 1, and so on.
+/// Every value of `bits` must be 0 or 1.
+pub fn embed_bits(
+    samples: &[f64],
+    bits: &[u8],
+    config: BlockDctConfig,
+    quantization_step: f64,
+) -> Result<Vec<f64>, StegoError> {
+    let available_bits = embedding_capacity(samples, config)?.coefficient_bits();
     if bits.len() > available_bits {
         return Err(StegoError::CapacityExceeded {
             needed: bits.len(),

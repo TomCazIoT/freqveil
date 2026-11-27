@@ -4,8 +4,28 @@ Les changements notables du projet sont consignés ici.
 
 ## [Non publié]
 
-Corrections issues de l'audit (`docs/AUDIT.md`, lot A). Le format embarqué est
-inchangé : les fichiers produits auparavant restent décodables.
+### Format embarqué version 2 (lot B de l'audit)
+
+- `encode` écrit le format v2 ; `decode` lit les versions 2 et 1.
+- Canaux traités séparément : la DCT ne mélange plus les échantillons L/R
+  entrelacés. Les blocs alternent entre canaux (bloc 0 L, bloc 0 R, ...).
+- Pas QIM relatif à la pleine échelle : `Q = max(16, 2^(bits-12))`, soit 16 en
+  16 bits et 4096 en 24 bits. Un fichier v2 en 24 bits survit à une conversion
+  en 16 bits.
+- En-tête v2 de 16 octets : transformée, taille de bloc, pas relatif,
+  disposition des canaux. Le décodeur refuse des paramètres incompatibles.
+- Suppression du payload `FVTP` intérieur, redondant avec GCM. La surcharge
+  passe de 104 à 92 octets, et la capacité nette augmente de 12 octets.
+- Nouveau module de bibliothèque `freqveil::pipeline`, partagé par
+  `encode`, `decode` et `analyze`.
+- Identifiant d'algorithme `1` (`BlockFft`) pour la méthode FFT.
+- Fichiers de référence figés v1 et v2 (`tests/fixtures/`) et test de
+  compatibilité `tests/format_compat.rs`.
+
+### Corrections de l'audit (lot A)
+
+Corrections issues de l'audit (`docs/AUDIT.md`, lot A), sans changement du
+format v1.
 
 - Correction : la capacité ne compte plus le dernier bloc partiel, qui ne
   pouvait pas transporter de bits. `analyze` annonçait jusqu'à 7 octets de trop,

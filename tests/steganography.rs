@@ -57,10 +57,10 @@ fn payload_rejects_invalid_header_fields() {
     ));
 
     let mut bad_algorithm = original.clone();
-    bad_algorithm[5] = 1;
+    bad_algorithm[5] = 2;
     assert!(matches!(
         TestPayload::decode(&bad_algorithm),
-        Err(PayloadError::UnsupportedAlgorithm(1))
+        Err(PayloadError::UnsupportedAlgorithm(2))
     ));
 
     let mut bad_flags = original.clone();

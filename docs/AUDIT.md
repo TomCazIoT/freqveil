@@ -1,9 +1,15 @@
 # Rapport d'audit — `freqveil` 1.0.0 (branche `First_Draft`, commit 82f382f)
 
-> **État au 2026-11-27 :** le **lot A** est appliqué, avec en plus la correction
-> P0-1, qui ne change pas le format. Les tests de non-régression sont dans
-> `tests/cli_safety.rs`. Restent ouverts : P1-1 (stéréo entrelacée, format v2),
-> P1-3 (module de robustesse) et les lots B à E.
+> **État au 2026-11-27 :**
+> - **Lot A** appliqué (commit `993944c`), avec P0-1. Tests :
+>   `tests/cli_safety.rs`.
+> - **Lot B** appliqué : format v2 (canaux séparés, Q relatif, paramètres dans
+>   l'en-tête, FVTP intérieur supprimé, identifiant FFT), module
+>   `src/pipeline.rs` et lecture v1 conservée. Tests :
+>   `tests/format_compat.rs` et `src/pipeline.rs`. P1-1 et les points §3.6,
+>   §4 et §5 (logique métier dans la CLI) sont résolus. La signature en clair
+>   (§2, détectabilité) est conservée volontairement, et documentée.
+> - Restent ouverts : P1-3 (module de robustesse) et les lots C, D et E.
 
 ## Contexte
 

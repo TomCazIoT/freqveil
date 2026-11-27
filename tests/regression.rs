@@ -102,7 +102,7 @@ fn analyze_reports_stable_capacity_for_a_known_input() {
     let output = analyze.output().expect("analyze should run");
     assert!(output.status.success(), "{:?}", output);
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains("net user data: 904 bytes"), "{}", stdout);
+    assert!(stdout.contains("net user data: 916 bytes"), "{}", stdout);
 
     let _ = fs::remove_file(input);
 }

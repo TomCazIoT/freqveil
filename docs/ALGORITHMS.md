@@ -94,12 +94,20 @@ rectangulaires et `1e-9` pour les blocs sinus.
 ## Stéganographie de test : modulation QIM
 
 L'insertion utilise la modulation par index de quantification (QIM) sur les
-coefficients DCT. Paramètres actuels :
+coefficients DCT. Paramètres du format v2 (`freqveil::pipeline`) :
 
+- canaux traités **séparément** : chaque canal a ses propres blocs. Les bits
+  sont répartis bloc par bloc, en alternant les canaux (bloc 0 L, bloc 0 R,
+  bloc 1 L...). Le payload est ainsi concentré au début du fichier, dans tous
+  les canaux ;
 - transformée : DCT par blocs rectangulaires, `N = 64`, saut `H = 64` ;
 - coefficients utilisés : tous les coefficients AC (`1..64`) de chaque bloc ;
   le coefficient DC (`0`) est exclu pour éviter une dérive de la moyenne ;
-- pas de quantification : `Q = 16` ;
+- pas de quantification **relatif à la pleine échelle** :
+  `Q = max(16, 2^(bits-1-11))`, soit `Q = 16` en 8 et 16 bits, `4096` en 24 bits
+  et `2^20` en 32 bits. La distorsion relative est donc la même qu'en 16 bits
+  quelle que soit la profondeur. Le plancher de 16 est le plus petit pas qui
+  résiste à l'arrondi entier, ce qui rend l'insertion très audible en 8 bits ;
 - un bit par coefficient AC, soit 63 bits par bloc **complet**. Un dernier bloc
   partiel n'est jamais utilisé : la synthèse ne réécrit que ses premiers
   échantillons, et à la ré-analyse il est complété par des zéros, ce qui donne
@@ -143,10 +151,19 @@ même configuration de blocs est utilisée. Aucun balayage de synchronisation
 n'est implémenté : un signal sans payload produit une erreur de format ou de
 CRC. Les données sont lues dans l'ordre des blocs et des coefficients AC.
 
-Pour un fichier stéréo, l'insertion opère actuellement sur le flux
-**entrelacé** L/R : un bloc de 64 échantillons contient 32 trames. C'est une
-limite connue (voir `docs/AUDIT.md`, P1-1). La correction demande une nouvelle
-version du format.
+Le format v1, encore lu par `decode`, opérait sur le flux **entrelacé** L/R
+avec `Q = 16` fixe. Un bloc stéréo y mélangeait 32 trames des deux canaux, ce
+qui n'a pas de sens pour une transformée fréquentielle. Le format v2 corrige ce
+point.
+
+Conséquence mesurée (test `version_2_survives_24_to_16_bit_conversion`) :
+avec un pas relatif, la conversion d'un fichier v2 de 24 à 16 bits par
+division par 256 et arrondi divise les coefficients par 256. Le pas devient
+alors exactement `Q = 16`, celui qu'attend le décodeur en 16 bits, et l'erreur
+d'arrondi (environ 4) reste sous `Q/2`. Le payload est récupéré. Avec le
+format v1 (`Q = 16` en 24 bits), cette conversion détruisait le payload. La
+conversion stéréo vers mono (moyenne L/R) détruit toujours le payload, car les
+deux canaux portent des bits différents.
 
 ## Métriques de qualité
 
@@ -168,7 +185,9 @@ Une méthode expérimentale utilise une FFT complexe par blocs rectangulaires no
 recouvrants. Les coefficients indépendants d'un signal réel sont les bins
 `1..=N/2`. L'insertion modifie la partie réelle de chaque bin sélectionné et
 de son conjugué, avec le même pas `Q = 16` et la même règle QIM. Seuls les
-blocs complets sont utilisés. La partie imaginaire est conservée
+blocs complets sont utilisés. Le payload de test utilise l'identifiant
+d'algorithme `1` (`BlockFft`). Cette méthode n'est accessible que par l'API ;
+elle n'est pas utilisée par la CLI. La partie imaginaire est conservée
 pour préserver la symétrie conjuguée. La capacité est de `N/2` bits par bloc,
 soit 32 bits pour `N = 64`, contre 63 bits pour la DCT.
 
@@ -190,7 +209,9 @@ paramètres actuels : le BER mesuré est d'environ 0,40 pour 128 et 64 kbps.
 ## Robustesse mesurée
 
 Mesures obtenues avec `cargo run --release --example robustness` sur un signal
-synthétique de 8192 échantillons, DCT rectangulaire `N = 64`, `Q = 16` :
+synthétique mono 16 bits de 8192 échantillons, DCT rectangulaire `N = 64`,
+`Q = 16`. L'exemple utilise l'API v1 (`steganography::embed`), identique au
+format v2 pour du mono 16 bits, sans le conteneur chiffré :
 
 | Transformation | BER mesuré | Payload récupéré |
 | --- | ---: | --- |

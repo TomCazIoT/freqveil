@@ -130,7 +130,7 @@ fn announced_capacity_round_trips_when_length_is_not_a_block_multiple() {
     write_wav(&input, 1, 16, &sine(4096 + 37, 1000.0));
 
     let capacity = net_capacity(&input);
-    assert_eq!(capacity, 400, "partial final block must not be counted");
+    assert_eq!(capacity, 412, "partial final block must not be counted");
 
     let message = "z".repeat(capacity);
     let secret = dir.path("secret.wav");
@@ -146,7 +146,7 @@ fn announced_capacity_round_trips_when_length_is_not_a_block_multiple() {
     let rejected = dir.path("rejected.wav");
     let output = encode(&input, &rejected, &too_long, &[]);
     assert!(!output.status.success());
-    assert!(stderr(&output).contains("at most 400 bytes"), "{output:?}");
+    assert!(stderr(&output).contains("at most 412 bytes"), "{output:?}");
     assert!(!rejected.exists());
 }
 

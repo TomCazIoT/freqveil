@@ -61,9 +61,9 @@ fn analyze_reports_capacity_and_encode_respects_it() {
     let analyze_output = analyze.output().expect("analyze should run");
     assert!(analyze_output.status.success(), "{:?}", analyze_output);
     let stdout = String::from_utf8_lossy(&analyze_output.stdout);
-    assert!(stdout.contains("net user data: 400 bytes"), "{}", stdout);
+    assert!(stdout.contains("net user data: 412 bytes"), "{}", stdout);
 
-    let message = "a".repeat(400);
+    let message = "a".repeat(412);
     let mut encode = Command::new(env!("CARGO_BIN_EXE_freqveil"));
     encode.args([
         "encode",
@@ -79,7 +79,7 @@ fn analyze_reports_capacity_and_encode_respects_it() {
     assert!(encode_output.status.success(), "{:?}", encode_output);
     assert!(secret.exists());
 
-    let too_long = "a".repeat(401);
+    let too_long = "a".repeat(413);
     let overflow_output = temp_path("overflow.wav");
     let mut encode = Command::new(env!("CARGO_BIN_EXE_freqveil"));
     encode.args([

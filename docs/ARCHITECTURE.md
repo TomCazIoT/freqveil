@@ -4,7 +4,7 @@
 
 La CLI (`src/main.rs`, `src/cli.rs`) expose l'aide, la version et les
 commandes `encode`, `decode`, `analyze` et `compare` via `clap`. La bibliothèque (`src/lib.rs`)
-expose sept modules indépendants de la CLI :
+expose huit modules indépendants de la CLI :
 
 - `audio::PcmAudio`, qui lit et écrit des fichiers WAV PCM entiers en mémoire ;
 - `dsp`, qui fournit une DCT-II/III orthonormée, une transformée par blocs
@@ -15,16 +15,19 @@ expose sept modules indépendants de la CLI :
 - `mp3`, qui encode et décode le MP3 via `rusty_mp3` ;
 - `robustness`, qui applique des transformations audio et mesure le taux
   d'erreur binaire pour une méthode donnée ;
-- `analysis`, qui compare deux signaux PCM.
+- `analysis`, qui compare deux signaux PCM ;
+- `pipeline`, qui assemble chiffrement, cadre v2, répartition par canal,
+  insertion QIM et vérification. `encode`, `decode` et `analyze` l'utilisent,
+  de sorte que la capacité annoncée et l'encodeur partagent le même calcul.
 
 La comparaison de qualité est exposée par `compare`. La robustesse reste
 accessible par l'exemple `robustness`. Aucun profil n'est défini.
 
 Le binaire contient aussi `src/output.rs`, qui gère l'écriture sûre des
 sorties : fichier temporaire, mise en place atomique, refus de `input == output`
-et droits `0600` pour les données extraites. L'assemblage du pipeline
-(cadre + chiffrement + insertion) se trouve encore dans `src/cli.rs`. Son
-déplacement dans la bibliothèque est prévu (voir `docs/AUDIT.md`, §5).
+et droits `0600` pour les données extraites. `src/cli.rs` ne contient plus que
+l'analyse des arguments, la saisie du mot de passe et la présentation des
+résultats.
 
 ## Audio
 
@@ -63,6 +66,8 @@ Le module `steganography` prépare et transporte le payload :
 - `steganography::bits` : conversion octets/bits en ordre MSB-first ;
 - `steganography::capacity` : capacité brute, surcharge du format et capacité
   nette en octets ;
+- `steganography::frame` : cadre `FVTP` version 2 (paramètres de porteuse,
+  longueur, CRC-32) ;
 - `steganography::embedding` : insertion et extraction QIM dans les
   coefficients AC d'une DCT par blocs rectangulaires de 64 échantillons, avec
   le pas `Q = 16`. L'extraction suppose le même alignement et la même

@@ -163,7 +163,7 @@ mod tests {
     #[test]
     fn fft_embed_and_extract_round_trip() {
         let block_size = 64;
-        let payload = TestPayload::new(PayloadAlgorithm::BlockDct, b"fft payload".to_vec())
+        let payload = TestPayload::new(PayloadAlgorithm::BlockFft, b"fft payload".to_vec())
             .expect("valid payload");
         let samples = signal(4096);
         let capacity = fft_capacity(&samples, block_size).expect("capacity");

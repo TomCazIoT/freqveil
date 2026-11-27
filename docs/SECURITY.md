@@ -70,6 +70,16 @@ Ces tests vérifient l'intégration, pas la résistance à une attaque réelle.
 - `encode` vérifie que le payload se ré-extrait des échantillons PCM entiers
   avant d'écrire.
 
+## Format v2
+
+Le format v2 supprime le payload `FVTP` intérieur, redondant avec
+l'authentification GCM. Le cadre extérieur v2 enregistre les paramètres de la
+porteuse ; il n'est pas authentifié par AES-GCM, mais il est protégé par un
+CRC-32, et le décodeur refuse des paramètres différents des siens. Une
+altération de ces champs empêche au pire le décodage. Elle ne peut pas faire
+accepter des données non authentifiées, puisque le conteneur `FVCR` reste
+vérifié par AES-GCM.
+
 ## Limites
 
 - **Présence détectable.** La signature `FVTP`, la longueur et l'en-tête `FVCR`

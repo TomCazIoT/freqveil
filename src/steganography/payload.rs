@@ -18,6 +18,7 @@ pub const OVERHEAD_BYTES: usize = HEADER_LEN + CHECKSUM_LEN;
 #[repr(u8)]
 pub enum PayloadAlgorithm {
     BlockDct = 0,
+    BlockFft = 1,
 }
 
 impl PayloadAlgorithm {
@@ -28,6 +29,7 @@ impl PayloadAlgorithm {
     pub fn from_id(id: u8) -> Result<Self, PayloadError> {
         match id {
             0 => Ok(Self::BlockDct),
+            1 => Ok(Self::BlockFft),
             other => Err(PayloadError::UnsupportedAlgorithm(other)),
         }
     }
