@@ -62,6 +62,14 @@ Les changements notables du projet sont consignés ici.
 - Ajout des tests d'intégration CLI pour les aller-retours, les mauvais mots
   de passe, la capacité insuffisante et l'écrasement.
 
+## [Non publié] - Analyse de capacité
+
+- Ajout de la commande CLI `analyze`.
+- Ajout de l'estimation de capacité brute, de la surcharge du format, du
+  conteneur chiffré et de la capacité nette en octets et KiB.
+- Ajout des hypothèses explicites et du test de cohérence entre `analyze` et
+  `encode`.
+
 ## [Non publié] - Conteneur cryptographique
 
 - Ajout du module `freqveil::crypto` avec Argon2id et AES-256-GCM.

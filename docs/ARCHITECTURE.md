@@ -3,7 +3,7 @@
 ## État actuel
 
 La CLI (`src/main.rs`, `src/cli.rs`) expose l'aide, la version et les
-commandes `encode` et `decode` via `clap`. La bibliothèque (`src/lib.rs`)
+commandes `encode`, `decode` et `analyze` via `clap`. La bibliothèque (`src/lib.rs`)
 expose quatre modules indépendants de la CLI :
 
 - `audio::PcmAudio`, qui lit et écrit des fichiers WAV PCM entiers en mémoire ;

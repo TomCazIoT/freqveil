@@ -47,6 +47,12 @@ cargo run -- decode \
   --password-prompt
 ```
 
+Analyse de capacité :
+
+```sh
+cargo run -- analyze --input musique.wav
+```
+
 Le mot de passe est saisi masqué ou lu depuis l'entrée standard avec
 `--password-stdin`. Il n'est jamais passé en argument de commande. Les sorties
 existentes ne sont pas écrasées sans `--force`. Les diagnostics vont sur
@@ -99,9 +105,9 @@ pull requests.
 
 ## Feuille de route
 
-La prochaine étape prévue est l'analyse de capacité et de qualité, puis les
-tests de robustesse. Ces éléments sont des travaux futurs, pas des capacités
-disponibles dans cette version.
+La prochaine étape prévue est l'analyse de qualité et les tests de
+robustesse. Ces éléments sont des travaux futurs, pas des capacités disponibles
+dans cette version.
 
 Les limites de sécurité, de format et d'algorithmes seront documentées au
 fur et à mesure de leur implémentation. La stéganographie ne garantit ni

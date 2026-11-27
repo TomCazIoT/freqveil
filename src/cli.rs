@@ -7,7 +7,7 @@ use clap::{Parser, Subcommand};
 
 use freqveil::audio::PcmAudio;
 use freqveil::crypto;
-use freqveil::dsp::BlockDctConfig;
+use freqveil::dsp::{BlockDct, BlockDctConfig};
 use freqveil::steganography::{
     embed, embedding_capacity, extract, PayloadAlgorithm, PayloadCapacity, TestPayload,
 };
@@ -41,6 +41,11 @@ enum Commands {
         password_stdin: bool,
         #[arg(long)]
         force: bool,
+    },
+    /// Analyze the steganographic capacity of a WAV file.
+    Analyze {
+        #[arg(short, long)]
+        input: PathBuf,
     },
     /// Extract hidden data from a WAV file.
     Decode {
@@ -84,6 +89,7 @@ fn run_app() -> Result<(), Box<dyn std::error::Error>> {
             password_stdin,
             force,
         ),
+        Commands::Analyze { input } => analyze(&input),
         Commands::Decode {
             input,
             output,
@@ -193,6 +199,60 @@ fn decode(
         "decoded {} bytes to {}",
         inner_payload.data().len(),
         output.display()
+    );
+    Ok(())
+}
+
+fn analyze(input: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let audio = PcmAudio::read_wav(input)?;
+    let samples = audio.to_f64_samples();
+    let config = BlockDctConfig::rectangular(64)?;
+    let capacity = embedding_capacity(&samples, config)?;
+    let transform = BlockDct::new(config)?;
+    let blocks = transform.block_count_for(samples.len());
+
+    let usable_bits = capacity.coefficient_bits();
+    let usable_bytes = usable_bits / 8;
+    let outer_capacity_bytes = capacity.payload_bytes();
+    let crypto_overhead = 72usize;
+    let inner_overhead = 16usize;
+    let max_container_bytes = outer_capacity_bytes;
+    let max_inner_encoded_bytes = max_container_bytes.saturating_sub(crypto_overhead);
+    let max_user_data_bytes = max_inner_encoded_bytes.saturating_sub(inner_overhead);
+
+    println!("input: {}", input.display());
+    println!(
+        "format: WAV PCM, {} channel(s), {} Hz, {} bits",
+        audio.channels(),
+        audio.sample_rate(),
+        audio.bits_per_sample()
+    );
+    println!("duration: {:.3} s", audio.duration_seconds());
+    println!("samples: {}", samples.len());
+    println!();
+    println!("algorithm: BlockDct (rectangular blocks, N=64, Q=16)");
+    println!("blocks: {}", blocks);
+    println!("usable coefficients: {}", usable_bits);
+    println!();
+    println!(
+        "gross capacity: {} bits ({} bytes)",
+        usable_bits, usable_bytes
+    );
+    println!("steganography format overhead: 16 bytes");
+    println!("crypto overhead: 72 bytes");
+    println!("payload format overhead: 16 bytes");
+    println!(
+        "net user data: {} bytes ({:.2} KiB)",
+        max_user_data_bytes,
+        max_user_data_bytes as f64 / 1024.0
+    );
+    println!();
+    println!("theoretical capacity: {} bytes", usable_bytes);
+    println!("practical capacity: {} bytes", max_user_data_bytes);
+    println!();
+    println!(
+        "hypotheses: one bit per AC coefficient; Q=16; no quality or robustness reduction; \
+         no redundancy or error correction."
     );
     Ok(())
 }
