@@ -8,11 +8,17 @@
 mod bits;
 mod capacity;
 mod embedding;
+mod fft_embedding;
 mod payload;
 
 pub use bits::{bits_to_bytes, bytes_to_bits, BitError};
 pub use capacity::{PayloadCapacity, MAX_PAYLOAD_BYTES};
-pub use embedding::{embed, embedding_capacity, extract, StegoError, QUANTIZATION_STEP};
+pub use embedding::{
+    embed, embedding_capacity, extract, extract_bits, StegoError, QUANTIZATION_STEP,
+};
+pub use fft_embedding::{
+    fft_capacity, fft_embed, fft_extract, fft_extract_bits, FftStegoError, FFT_QUANTIZATION_STEP,
+};
 pub use payload::{
     PayloadAlgorithm, PayloadError, TestPayload, FORMAT_VERSION, HEADER_LEN, MAGIC, OVERHEAD_BYTES,
 };

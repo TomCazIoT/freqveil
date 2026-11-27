@@ -49,6 +49,7 @@ pub fn embed(
     samples: &[f64],
     payload: &TestPayload,
     config: BlockDctConfig,
+    quantization_step: f64,
 ) -> Result<Vec<f64>, StegoError> {
     let transform = BlockDct::new(config).map_err(StegoError::Transform)?;
     let available_bits =
@@ -75,13 +76,13 @@ pub fn embed(
                 break;
             }
             let bit = bits[bit_index];
-            let quantized = (*coefficient / QUANTIZATION_STEP).round() as i64;
+            let quantized = (*coefficient / quantization_step).round() as i64;
             let adjusted = if (quantized & 1) as u8 == bit {
                 quantized
             } else {
                 quantized + 1
             };
-            *coefficient = adjusted as f64 * QUANTIZATION_STEP;
+            *coefficient = adjusted as f64 * quantization_step;
             bit_index += 1;
         }
     }
@@ -92,7 +93,21 @@ pub fn embed(
 }
 
 /// Extracts a test payload from AC coefficients of block DCTs.
-pub fn extract(samples: &[f64], config: BlockDctConfig) -> Result<TestPayload, StegoError> {
+pub fn extract(
+    samples: &[f64],
+    config: BlockDctConfig,
+    quantization_step: f64,
+) -> Result<TestPayload, StegoError> {
+    let bits = extract_bits(samples, config, quantization_step)?;
+    decode_payload_from_bits(&bits)
+}
+
+/// Extracts raw embedded bits from AC coefficients of block DCTs.
+pub fn extract_bits(
+    samples: &[f64],
+    config: BlockDctConfig,
+    quantization_step: f64,
+) -> Result<Vec<u8>, StegoError> {
     let transform = BlockDct::new(config).map_err(StegoError::Transform)?;
     let spectrum = transform.analyze(samples).map_err(StegoError::Transform)?;
     let usable_bits = spectrum.block_count() * config.block_size().saturating_sub(1);
@@ -103,11 +118,14 @@ pub fn extract(samples: &[f64], config: BlockDctConfig) -> Result<TestPayload, S
             .block(block_index)
             .ok_or(StegoError::SizeOverflow)?;
         for coefficient in block.iter().skip(1) {
-            let quantized = (*coefficient / QUANTIZATION_STEP).round() as i64;
+            let quantized = (*coefficient / quantization_step).round() as i64;
             bits.push((quantized & 1) as u8);
         }
     }
+    Ok(bits)
+}
 
+fn decode_payload_from_bits(bits: &[u8]) -> Result<TestPayload, StegoError> {
     let header_bits = OVERHEAD_BYTES * 8;
     if bits.len() < header_bits {
         return Err(StegoError::MissingPayload);
@@ -159,10 +177,12 @@ mod tests {
         let capacity = embedding_capacity(&samples, config).expect("capacity should compute");
         assert!(capacity.can_hold(payload.data().len()));
 
-        let stego = embed(&samples, &payload, config).expect("embedding should succeed");
+        let stego =
+            embed(&samples, &payload, config, QUANTIZATION_STEP).expect("embedding should succeed");
         assert_eq!(stego.len(), samples.len());
 
-        let extracted = extract(&stego, config).expect("extraction should succeed");
+        let extracted =
+            extract(&stego, config, QUANTIZATION_STEP).expect("extraction should succeed");
         assert_eq!(extracted, payload);
     }
 
@@ -174,7 +194,7 @@ mod tests {
         let payload = TestPayload::new(PayloadAlgorithm::BlockDct, huge).expect("valid payload");
 
         assert!(matches!(
-            embed(&samples, &payload, config),
+            embed(&samples, &payload, config, QUANTIZATION_STEP),
             Err(StegoError::CapacityExceeded { .. })
         ));
     }
@@ -183,6 +203,6 @@ mod tests {
     fn unmodified_signal_does_not_decode_as_a_payload() {
         let config = BlockDctConfig::rectangular(64).expect("valid config");
         let samples = signal(4096);
-        assert!(extract(&samples, config).is_err());
+        assert!(extract(&samples, config, QUANTIZATION_STEP).is_err());
     }
 }

@@ -87,11 +87,17 @@ cargo run --release --example dsp_error
 
 L'API Rust `freqveil::steganography` fournit le format du payload de test
 versionné (`FVTP`), la conversion octets/bits MSB-first, le calcul de capacité
-et l'insertion/extraction QIM dans les coefficients AC d'une DCT par blocs
-rectangulaires de 64 échantillons, avec le pas `Q = 16`. Le format inclut un
-CRC-32 de détection de corruption, pas une authentification cryptographique.
-L'extraction suppose le même alignement et la même configuration que
-l'insertion. Voir `docs/FORMAT.md` et `docs/ALGORITHMS.md`.
+et l'insertion/extraction QIM dans les coefficients DCT ou FFT, avec le pas
+`Q = 16`. Le format inclut un CRC-32 de détection de corruption, pas une
+authentification cryptographique. L'extraction suppose le même alignement et la
+même configuration que l'insertion. Voir `docs/FORMAT.md` et
+`docs/ALGORITHMS.md`.
+
+Pour mesurer la robustesse synthétique :
+
+```sh
+cargo run --release --example robustness
+```
 
 L'API Rust `freqveil::crypto` fournit un conteneur chiffré Argon2id/AES-256-GCM
 avec sel et nonce aléatoires, paramètres bornés et authentification de

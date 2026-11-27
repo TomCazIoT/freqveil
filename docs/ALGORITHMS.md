@@ -2,14 +2,14 @@
 
 ## État actuel
 
-## État actuel
-
-Le module `freqveil::dsp` fournit une DCT orthonormée et une transformée par
-blocs avec fenêtre rectangulaire ou sinus. Le module
-`freqveil::steganography` définit le payload de test non chiffré, le modèle
-de capacité et l'insertion/extraction QIM dans les coefficients DCT. Aucune
-synchronisation par balayage, aucun chiffrement et aucune mesure de qualité
-ou de robustesse ne sont encore implémentés. Le format de payload et la
+Le module `freqveil::dsp` fournit une DCT orthonormée, une transformée par
+blocs avec fenêtre rectangulaire ou sinus et une transformée de Fourier par
+blocs. Le module `freqveil::steganography` définit le payload de test non
+chiffré, le modèle de capacité et l'insertion/extraction QIM dans les
+coefficients DCT ou FFT. Le module `freqveil::robustness` applique des
+transformations audio et mesure le taux d'erreur binaire. Aucune synchronisation
+par balayage et aucune mesure de robustesse réelle au-delà des transformations
+synthétiques listées ne sont encore disponibles. Le format de payload et la
 capacité sont décrits dans `docs/FORMAT.md`.
 
 ## DCT-II / DCT-III orthonormée
@@ -141,10 +141,52 @@ Ces métriques mesurent l'erreur d'échantillon. Elles ne représentent pas la
 qualité perçue et ne tiennent pas compte de l'alignement temporel au-delà du
 préfixe commun. Un SNR infini est affiché lorsque l'erreur est nulle.
 
+## Transformée de Fourier par blocs
+
+Une méthode expérimentale utilise une FFT complexe par blocs rectangulaires non
+recouvrants. Les coefficients indépendants d'un signal réel sont les bins
+`1..=N/2`. L'insertion modifie la partie réelle de chaque bin sélectionné et
+de son conjugué, avec le même pas `Q = 16`. La partie imaginaire est conservée
+pour préserver la symétrie conjuguée. La capacité est de `N/2` bits par bloc,
+soit 32 bits pour `N = 64`, contre 63 bits pour la DCT.
+
+La reconstruction prend la partie réelle de la FFT inverse et divise par `N`.
+La méthode est moins dense et n'a pas été évaluée pour la robustesse ou la
+qualité perçue.
+
+## Robustesse mesurée
+
+Mesures obtenues avec `cargo run --release --example robustness` sur un signal
+synthétique de 8192 échantillons, DCT rectangulaire `N = 64`, `Q = 16` :
+
+| Transformation | BER mesuré | Payload récupéré |
+| --- | ---: | --- |
+| Volume ×0,5 | 0,2742 | non |
+| Volume ×2,0 | 0,3992 | non |
+| Bruit additif, amplitude 1 | 0,0000 | oui |
+| Bruit additif, amplitude 5 | 0,0121 | non |
+| Quantification 12 bits | 0,0887 | non |
+| Quantification 8 bits | 0,4597 | non |
+| Troncature à 4096 échantillons | 0,0000 | oui |
+| Recadrage 1024..5120 | 0,4556 | non |
+| Rééchantillonnage ×0,5 | 0,4919 | non |
+| Rééchantillonnage ×2,0 | 0,4879 | non |
+| Conversion mono | 0,0000 | oui |
+
+Ces résultats montrent que la QIM à pas fixe n'est pas invariante à
+l'échelle, n'est pas robuste au rééchantillonnage ni au recadrage, et
+survit à un bruit faible et à la troncature lorsque le payload tient dans le
+préfixe conservé. Ils sont des mesures sur un jeu de test, pas une promesse.
+
 ## Limites
 
 - La DCT est appliquée indépendamment à chaque bloc ; ce n'est pas une MDCT.
-- Aucun coefficient n'est encore sélectionné, quantifié ou modifié.
-- La capacité, la qualité audio et la robustesse ne sont pas mesurées.
-- La fenêtre sinus et le recouvrement ne constituent pas une promesse de
-  robustesse face à une compression avec pertes.
+- La sélection des coefficients est fixe (tous les AC) et n'est pas optimisée
+  pour la qualité perçue.
+- La QIM à pas fixe n'est pas invariante à l'échelle, ni robuste au
+  rééchantillonnage ou au recadrage.
+- La FFT expérimentale a une capacité plus faible et n'a pas été évaluée pour
+  la robustesse.
+- La compression avec pertes (MP3/AAC) n'a pas été testée.
+- Aucun profil `quality`, `balanced` ou `robust` n'est encore défini avec un
+  comportement mesuré.

@@ -11,6 +11,7 @@ use freqveil::crypto;
 use freqveil::dsp::{BlockDct, BlockDctConfig};
 use freqveil::steganography::{
     embed, embedding_capacity, extract, PayloadAlgorithm, PayloadCapacity, TestPayload,
+    QUANTIZATION_STEP,
 };
 
 #[derive(Debug, Parser)]
@@ -158,7 +159,7 @@ fn encode(
         fs::remove_file(output)?;
     }
 
-    let stego_samples = embed(&samples, &outer_payload, config)?;
+    let stego_samples = embed(&samples, &outer_payload, config, QUANTIZATION_STEP)?;
     let stego_audio = PcmAudio::from_f64_samples(
         audio.channels(),
         audio.sample_rate(),
@@ -192,7 +193,7 @@ fn decode(
     let samples = audio.to_f64_samples();
     let config = BlockDctConfig::rectangular(64)?;
 
-    let outer_payload = extract(&samples, config)?;
+    let outer_payload = extract(&samples, config, QUANTIZATION_STEP)?;
     let inner_bytes = crypto::decrypt(outer_payload.data(), password.as_bytes())?;
     let inner_payload = TestPayload::decode(&inner_bytes)?;
 

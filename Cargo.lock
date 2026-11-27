@@ -274,6 +274,7 @@ dependencies = [
  "hound",
  "rpassword",
  "rustdct",
+ "rustfft",
  "thiserror",
 ]
 

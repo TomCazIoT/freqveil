@@ -4,17 +4,20 @@
 
 La CLI (`src/main.rs`, `src/cli.rs`) expose l'aide, la version et les
 commandes `encode`, `decode`, `analyze` et `compare` via `clap`. La bibliothèque (`src/lib.rs`)
-expose quatre modules indépendants de la CLI :
+expose six modules indépendants de la CLI :
 
 - `audio::PcmAudio`, qui lit et écrit des fichiers WAV PCM entiers en mémoire ;
-- `dsp`, qui fournit une DCT-II/III orthonormée et une transformée par blocs
-  avec fenêtrage et recouvrement ;
+- `dsp`, qui fournit une DCT-II/III orthonormée, une transformée par blocs
+  avec fenêtrage et recouvrement et une transformée de Fourier par blocs ;
 - `steganography`, qui définit le payload de test non chiffré, la conversion
   octets/bits, le calcul de capacité et l'insertion/extraction QIM ;
-- `crypto`, qui fournit un conteneur chiffré Argon2id/AES-256-GCM.
+- `crypto`, qui fournit un conteneur chiffré Argon2id/AES-256-GCM ;
+- `robustness`, qui applique des transformations audio et mesure le taux
+  d'erreur binaire pour une méthode donnée ;
+- `analysis`, qui compare deux signaux PCM.
 
-La cryptographie et l'analyse ne sont pas encore reliées à la CLI. Aucun
-payload n'est encore inséré dans un signal audio ni extrait.
+L'analyse de qualité et de robustesse n'est pas encore reliée à la CLI. Aucun
+profil n'est défini.
 
 ## Audio
 

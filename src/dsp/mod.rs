@@ -19,9 +19,11 @@
 
 mod block;
 mod dct;
+mod fft;
 
 pub use block::{BlockDct, BlockDctConfig, DctSpectrum, Window};
 pub use dct::Dct;
+pub use fft::{selected_bins, FftBlock, FftBlockConfig, FftSpectrum};
 
 use thiserror::Error;
 

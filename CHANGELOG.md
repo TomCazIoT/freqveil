@@ -78,6 +78,16 @@ Les changements notables du projet sont consignés ici.
 - Ajout des tests unitaires et d'intégration pour les métriques et les formats
   incompatibles.
 
+## [Non publié] - Robustesse et FFT
+
+- Ajout du module `freqveil::robustness` et des transformations audio
+  synthétiques.
+- Ajout de la mesure du taux d'erreur binaire et du taux de récupération.
+- Ajout d'une transformée de Fourier par blocs et d'une insertion QIM
+  expérimentale.
+- Ajout de l'exemple `robustness` avec les résultats mesurés.
+- Aucun profil mesuré n'est encore défini.
+
 ## [Non publié] - Conteneur cryptographique
 
 - Ajout du module `freqveil::crypto` avec Argon2id et AES-256-GCM.

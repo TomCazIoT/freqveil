@@ -41,7 +41,7 @@ fn embeds_and_extracts_payload_through_a_16_bit_wav() {
     let config = BlockDctConfig::rectangular(64).expect("valid config");
 
     let stego_samples =
-        embed(&audio.to_f64_samples(), &payload, config).expect("embedding should succeed");
+        embed(&audio.to_f64_samples(), &payload, config, 16.0).expect("embedding should succeed");
     let stego_audio =
         PcmAudio::from_f64_samples(1, 48_000, 16, &stego_samples).expect("valid stego audio");
     let file = TempWav::new();
@@ -50,7 +50,8 @@ fn embeds_and_extracts_payload_through_a_16_bit_wav() {
         .expect("WAV should be written");
 
     let read = PcmAudio::read_wav(&file.0).expect("WAV should be read");
-    let extracted = extract(&read.to_f64_samples(), config).expect("extraction should succeed");
+    let extracted =
+        extract(&read.to_f64_samples(), config, 16.0).expect("extraction should succeed");
     assert_eq!(extracted, payload);
 }
 
@@ -67,7 +68,7 @@ fn embeds_and_extracts_payload_through_a_stereo_8_bit_wav() {
     let config = BlockDctConfig::rectangular(64).expect("valid config");
 
     let stego_samples =
-        embed(&audio.to_f64_samples(), &payload, config).expect("embedding should succeed");
+        embed(&audio.to_f64_samples(), &payload, config, 16.0).expect("embedding should succeed");
     let stego_audio =
         PcmAudio::from_f64_samples(2, 44_100, 8, &stego_samples).expect("valid stego audio");
     let file = TempWav::new();
@@ -76,7 +77,8 @@ fn embeds_and_extracts_payload_through_a_stereo_8_bit_wav() {
         .expect("WAV should be written");
 
     let read = PcmAudio::read_wav(&file.0).expect("WAV should be read");
-    let extracted = extract(&read.to_f64_samples(), config).expect("extraction should succeed");
+    let extracted =
+        extract(&read.to_f64_samples(), config, 16.0).expect("extraction should succeed");
     assert_eq!(extracted, payload);
 }
 
@@ -88,5 +90,5 @@ fn unmodified_wav_does_not_decode_as_a_payload() {
     audio.write_wav(&file.0).expect("WAV should be written");
     let read = PcmAudio::read_wav(&file.0).expect("WAV should be read");
     let config = BlockDctConfig::rectangular(64).expect("valid config");
-    assert!(extract(&read.to_f64_samples(), config).is_err());
+    assert!(extract(&read.to_f64_samples(), config, 16.0).is_err());
 }
