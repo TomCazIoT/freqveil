@@ -2,19 +2,15 @@
 
 ## État actuel
 
-Le module `freqveil::crypto` implémente un conteneur chiffré :
+Le module `freqveil::crypto` implémente un conteneur chiffré et les commandes
+`encode` et `decode` l'utilisent avec Argon2id/AES-256-GCM. Le mot de passe
+est saisi masqué ou lu depuis l'entrée standard ; il n'est jamais passé en
+argument de commande. Les sorties existantes ne sont pas écrasées sans
+`--force`. Le payload de test est chiffré avant insertion dans le signal audio.
 
-- dérivation de clé : Argon2id ;
-- chiffrement authentifié : AES-256-GCM ;
-- sel de 16 octets et nonce de 12 octets générés avec `getrandom` ;
-- paramètres Argon2id stockés dans l'en-tête et authentifiés comme données
-  associées ;
-- tag d'authentification AES-GCM de 128 bits.
-
-Le payload de test `freqveil::steganography` reste non chiffré. Aucune
-commande CLI n'accepte encore de mot de passe et aucune donnée n'est insérée
-dans un signal audio. Le conteneur est une brique cryptographique testée, pas
-encore un outil de protection de contenu.
+Le module `freqveil::steganography` reste non chiffré en interne : le CRC-32
+du payload de test est conservé, mais le secret est protégé par le conteneur.
+Aucun nom de fichier n'est stocké dans le payload.
 
 ## Dérivation de clé
 

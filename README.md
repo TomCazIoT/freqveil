@@ -1,11 +1,11 @@
 # freqveil
 
 `freqveil` est un outil expérimental en ligne de commande consacré à la
-stéganographie audio. Le dépôt contient une CLI minimale (`--help`,
-`--version`), une bibliothèque de lecture/écriture WAV PCM entier, un
-laboratoire DSP à base de DCT par blocs et l'insertion/extraction d'un payload
-de test non chiffré dans les coefficients DCT. Aucun chiffrement n'est encore
-implémenté.
+stéganographie audio. Le dépôt contient une CLI avec les commandes `encode`
+et `decode`, une bibliothèque de lecture/écriture WAV PCM entier, un
+laboratoire DSP à base de DCT par blocs et un conteneur chiffré
+Argon2id/AES-256-GCM. Le payload de test est inséré dans les coefficients DCT
+et chiffré avant insertion.
 
 ## Prérequis
 
@@ -17,6 +17,41 @@ implémenté.
 cargo run -- --help
 cargo run -- --version
 ```
+
+Encodage :
+
+```sh
+cargo run -- encode \
+  --input musique.wav \
+  --output secret.wav \
+  --message "Rendez-vous à 22h" \
+  --password-prompt
+```
+
+Pour un fichier :
+
+```sh
+cargo run -- encode \
+  --input musique.wav \
+  --output secret.wav \
+  --file document.pdf \
+  --password-prompt
+```
+
+Décodage :
+
+```sh
+cargo run -- decode \
+  --input secret.wav \
+  --output extrait.bin \
+  --password-prompt
+```
+
+Le mot de passe est saisi masqué ou lu depuis l'entrée standard avec
+`--password-stdin`. Il n'est jamais passé en argument de commande. Les sorties
+existentes ne sont pas écrasées sans `--force`. Les diagnostics vont sur
+stderr ; les données extraites sont écrites dans le fichier indiqué par
+`--output`.
 
 L'API Rust `freqveil::audio::PcmAudio` lit et écrit les WAV PCM entiers
 mono/stéréo de 8, 16, 24 ou 32 bits. Les échantillons sont conservés sans
@@ -64,10 +99,9 @@ pull requests.
 
 ## Feuille de route
 
-La prochaine étape prévue est l'intégration du payload de test avec le
-conteneur chiffré, puis les commandes `encode`/`decode` et l'analyse de
-capacité. Ces éléments sont des travaux futurs, pas des capacités disponibles
-dans cette version.
+La prochaine étape prévue est l'analyse de capacité et de qualité, puis les
+tests de robustesse. Ces éléments sont des travaux futurs, pas des capacités
+disponibles dans cette version.
 
 Les limites de sécurité, de format et d'algorithmes seront documentées au
 fur et à mesure de leur implémentation. La stéganographie ne garantit ni

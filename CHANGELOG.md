@@ -52,6 +52,16 @@ Les changements notables du projet sont consignés ici.
   PCM 8 bits stéréo.
 - Aucun chiffrement ni authentification cryptographique n'est fourni.
 
+## [Non publié] - Commandes `encode` et `decode`
+
+- Ajout des commandes CLI `encode` et `decode`.
+- Ajout de la saisie masquée du mot de passe et de la lecture depuis
+  l'entrée standard.
+- Ajout de la gestion des messages texte, des fichiers binaires, des
+  collisions de sortie et de `--force`.
+- Ajout des tests d'intégration CLI pour les aller-retours, les mauvais mots
+  de passe, la capacité insuffisante et l'écrasement.
+
 ## [Non publié] - Conteneur cryptographique
 
 - Ajout du module `freqveil::crypto` avec Argon2id et AES-256-GCM.

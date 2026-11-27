@@ -2,9 +2,9 @@
 
 ## État actuel
 
-La CLI minimale (`src/main.rs`, `src/cli.rs`) expose l'aide et la version via
-`clap`. La bibliothèque (`src/lib.rs`) expose quatre modules indépendants de la
-CLI :
+La CLI (`src/main.rs`, `src/cli.rs`) expose l'aide, la version et les
+commandes `encode` et `decode` via `clap`. La bibliothèque (`src/lib.rs`)
+expose quatre modules indépendants de la CLI :
 
 - `audio::PcmAudio`, qui lit et écrit des fichiers WAV PCM entiers en mémoire ;
 - `dsp`, qui fournit une DCT-II/III orthonormée et une transformée par blocs
@@ -71,8 +71,8 @@ Le module `crypto` fournit un conteneur indépendant :
 - `CryptoParams` avec bornes et validation ;
 - dérivation Argon2id et AES-256-GCM avec AAD sur l'en-tête.
 
-Le module ne dépend ni de la CLI ni du DSP. Le conteneur n'est pas encore
-relié au payload de test ni à la stéganographie.
+Le module ne dépend ni de la CLI ni du DSP. Le conteneur est maintenant utilisé
+par les commandes `encode` et `decode`.
 
 ## Cible progressive
 
