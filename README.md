@@ -108,6 +108,29 @@ l'en-tête. Les vecteurs connus Argon2id et AES-256-GCM sont vérifiés par les
 tests. Voir `docs/SECURITY.md` et `docs/FORMAT.md`. Le conteneur n'est pas
 encore relié au payload ni à la stéganographie.
 
+## Installation
+
+```sh
+cargo build --release
+./target/release/freqveil --version
+```
+
+Ou installation locale :
+
+```sh
+cargo install --path .
+freqveil --version
+```
+
+## Limites connues
+
+- Aucun profil mesuré n'est défini.
+- La QIM à pas fixe n'est pas robuste à l'échelle, au rééchantillonnage ni
+  au recadrage.
+- La compression MP3 n'est pas supportée par `encode`/`decode`.
+- Les métriques de qualité mesurent l'erreur d'échantillon, pas la perception.
+- Aucun traitement audio par blocs en streaming.
+
 ## Contrôles qualité
 
 ```sh
@@ -122,10 +145,7 @@ pull requests.
 
 ## Feuille de route
 
-La prochaine étape prévue est l'analyse de robustesse et les algorithmes
-alternatifs. Ces éléments sont des travaux futurs, pas des capacités disponibles
-dans cette version.
-
-Les limites de sécurité, de format et d'algorithmes seront documentées au
-fur et à mesure de leur implémentation. La stéganographie ne garantit ni
-l'invisibilité ni la résistance à toutes les analyses ou transformations.
+Le projet est stabilisé en version 1.0.0. Les travaux futurs incluent les
+profils mesurés, la robustesse à la compression avec pertes et les algorithmes
+alternatifs. La stéganographie ne garantit ni l'invisibilité ni la résistance
+à toutes les analyses ou transformations.
