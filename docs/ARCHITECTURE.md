@@ -4,7 +4,7 @@
 
 La CLI (`src/main.rs`, `src/cli.rs`) expose l'aide, la version et les
 commandes `encode`, `decode`, `analyze` et `compare` via `clap`. La bibliothèque (`src/lib.rs`)
-expose six modules indépendants de la CLI :
+expose sept modules indépendants de la CLI :
 
 - `audio::PcmAudio`, qui lit et écrit des fichiers WAV PCM entiers en mémoire ;
 - `dsp`, qui fournit une DCT-II/III orthonormée, une transformée par blocs
@@ -17,8 +17,14 @@ expose six modules indépendants de la CLI :
   d'erreur binaire pour une méthode donnée ;
 - `analysis`, qui compare deux signaux PCM.
 
-L'analyse de qualité et de robustesse n'est pas encore reliée à la CLI. Aucun
-profil n'est défini.
+La comparaison de qualité est exposée par `compare`. La robustesse reste
+accessible par l'exemple `robustness`. Aucun profil n'est défini.
+
+Le binaire contient aussi `src/output.rs`, qui gère l'écriture sûre des
+sorties : fichier temporaire, mise en place atomique, refus de `input == output`
+et droits `0600` pour les données extraites. L'assemblage du pipeline
+(cadre + chiffrement + insertion) se trouve encore dans `src/cli.rs`. Son
+déplacement dans la bibliothèque est prévu (voir `docs/AUDIT.md`, §5).
 
 ## Audio
 

@@ -63,15 +63,23 @@ cargo run -- compare \
 
 Le mot de passe est saisi masqué ou lu depuis l'entrée standard avec
 `--password-stdin`. Il n'est jamais passé en argument de commande. Les sorties
-existentes ne sont pas écrasées sans `--force`. Les diagnostics vont sur
+existantes ne sont pas écrasées sans `--force`. L'écriture passe par un
+fichier temporaire mis en place seulement en cas de succès : un échec ne détruit
+jamais un fichier existant. Une sortie identique à l'entrée est refusée. Avant
+d'écrire, `encode` vérifie que le payload se ré-extrait des échantillons PCM. Un
+signal trop proche de la pleine échelle (écrêtage) est refusé, avec la réduction
+de niveau à appliquer. `decode` signale l'absence de payload avant de demander
+le mot de passe et crée le fichier extrait en mode `0600` sous Unix. Les diagnostics vont sur
 stderr ; les données extraites sont écrites dans le fichier indiqué par
 `--output`.
 
 L'API Rust `freqveil::audio::PcmAudio` lit et écrit les WAV PCM entiers
 mono/stéréo de 8, 16, 24 ou 32 bits. Les échantillons sont conservés sans
 conversion numérique. Les WAV IEEE float et les autres nombres de canaux
-sont refusés. Les buffers en mémoire sont limités à 512 Mio; le traitement
-audio par blocs en streaming n'est pas encore disponible. L'écriture refuse
+sont refusés. Les échantillons lus sont limités à 512 Mio en `i32`. Le pipeline
+`encode` crée plusieurs copies en `f64` : le pic mémoire réel atteint environ
+dix fois cette taille. Le traitement par blocs en streaming n'est pas encore
+disponible. L'écriture refuse
 d'écraser un fichier existant.
 
 L'API Rust `freqveil::dsp` fournit une DCT-II/III orthonormée et une
@@ -105,8 +113,9 @@ cargo run --release --example robustness
 L'API Rust `freqveil::crypto` fournit un conteneur chiffré Argon2id/AES-256-GCM
 avec sel et nonce aléatoires, paramètres bornés et authentification de
 l'en-tête. Les vecteurs connus Argon2id et AES-256-GCM sont vérifiés par les
-tests. Voir `docs/SECURITY.md` et `docs/FORMAT.md`. Le conteneur n'est pas
-encore relié au payload ni à la stéganographie.
+tests. Voir `docs/SECURITY.md` et `docs/FORMAT.md`. Les commandes `encode` et
+`decode` insèrent ce conteneur dans le signal (structure décrite dans
+`docs/FORMAT.md`).
 
 ## Installation
 
@@ -130,6 +139,10 @@ freqveil --version
 - La compression MP3 n'est pas supportée par `encode`/`decode`.
 - Les métriques de qualité mesurent l'erreur d'échantillon, pas la perception.
 - Aucun traitement audio par blocs en streaming.
+- En stéréo, l'insertion opère sur le flux entrelacé L/R.
+- La présence d'un payload est détectable par qui connaît l'algorithme
+  (signature en clair). Voir `docs/SECURITY.md`.
+- Un audit complet et le plan de remédiation sont dans `docs/AUDIT.md`.
 
 ## Contrôles qualité
 

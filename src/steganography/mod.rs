@@ -1,9 +1,10 @@
 //! Payload framing, bit packing and capacity for steganography experiments.
 //!
-//! This module defines the unencrypted test payload used by the first
-//! embedding experiments. The CRC-32 detects accidental corruption only; it is
-//! not a cryptographic authentication mechanism. Encryption and authentication
-//! are introduced in a later step.
+//! This module defines the test payload framing (`FVTP`), the QIM embedding in
+//! block DCT or FFT coefficients and the capacity model. The CRC-32 detects
+//! accidental corruption only; it is not a cryptographic authentication
+//! mechanism. Confidentiality and authentication are provided by the
+//! `crypto` container, which the CLI wraps inside the framing.
 
 mod bits;
 mod capacity;

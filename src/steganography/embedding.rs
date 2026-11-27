@@ -1,6 +1,6 @@
 use crate::dsp::{BlockDct, BlockDctConfig, DspError};
 use crate::steganography::capacity::PayloadCapacity;
-use crate::steganography::payload::{TestPayload, OVERHEAD_BYTES};
+use crate::steganography::payload::{TestPayload, HEADER_LEN, OVERHEAD_BYTES};
 use crate::steganography::{bits_to_bytes, bytes_to_bits, BitError, PayloadError};
 
 use thiserror::Error;
@@ -19,6 +19,8 @@ pub enum StegoError {
     CapacityExceeded { needed: usize, available: usize },
     #[error("not enough embedded bits to contain a payload header")]
     MissingPayload,
+    #[error("no freqveil payload found (signature not present)")]
+    NoPayload,
     #[error("embedded payload is truncated")]
     TruncatedPayload,
     #[error("embedded payload size overflows the address space")]
@@ -31,13 +33,51 @@ pub enum StegoError {
     Payload(#[from] PayloadError),
 }
 
+/// Number of blocks that lie entirely inside the signal.
+///
+/// A final partial block is zero-padded by the analysis and only its first
+/// samples are written back by the synthesis. After re-analysis its
+/// coefficients differ from the embedded ones, so it cannot carry bits.
+pub(crate) fn full_block_count(sample_count: usize, block_size: usize, hop_size: usize) -> usize {
+    if hop_size == 0 || sample_count < block_size {
+        return 0;
+    }
+    (sample_count - block_size) / hop_size + 1
+}
+
+/// Moves `coefficient` to the nearest multiple of `step` whose index parity
+/// equals `bit`.
+///
+/// When the nearest multiple already has the right parity it is used. Otherwise
+/// the neighbour on the side of the residual is chosen, which bounds the
+/// modification by `step` and avoids a systematic upward bias. The decoder only
+/// reads the parity, so both neighbours decode identically.
+pub(crate) fn qim_embed(coefficient: f64, bit: u8, step: f64) -> f64 {
+    let scaled = coefficient / step;
+    let quantized = scaled.round() as i64;
+    let adjusted = if (quantized & 1) as u8 == bit {
+        quantized
+    } else if scaled >= quantized as f64 {
+        quantized + 1
+    } else {
+        quantized - 1
+    };
+    adjusted as f64 * step
+}
+
+/// Reads the bit carried by a QIM-modulated coefficient.
+pub(crate) fn qim_extract(coefficient: f64, step: f64) -> u8 {
+    ((coefficient / step).round() as i64 & 1) as u8
+}
+
 /// Number of usable coefficient bits for a signal and block configuration.
+///
+/// Only complete blocks are counted; see [`full_block_count`].
 pub fn embedding_capacity(
     samples: &[f64],
     config: BlockDctConfig,
 ) -> Result<PayloadCapacity, StegoError> {
-    let transform = BlockDct::new(config).map_err(StegoError::Transform)?;
-    let blocks = transform.block_count_for(samples.len());
+    let blocks = full_block_count(samples.len(), config.block_size(), config.hop_size());
     let usable_bits = blocks
         .checked_mul(config.block_size().saturating_sub(1))
         .ok_or(StegoError::SizeOverflow)?;
@@ -51,9 +91,7 @@ pub fn embed(
     config: BlockDctConfig,
     quantization_step: f64,
 ) -> Result<Vec<f64>, StegoError> {
-    let transform = BlockDct::new(config).map_err(StegoError::Transform)?;
-    let available_bits =
-        transform.block_count_for(samples.len()) * config.block_size().saturating_sub(1);
+    let available_bits = embedding_capacity(samples, config)?.coefficient_bits();
 
     let encoded = payload.encode()?;
     let bits = bytes_to_bits(&encoded)?;
@@ -64,26 +102,19 @@ pub fn embed(
         });
     }
 
+    let transform = BlockDct::new(config).map_err(StegoError::Transform)?;
     let mut spectrum = transform.analyze(samples).map_err(StegoError::Transform)?;
 
-    let mut bit_index = 0;
-    for block_index in 0..spectrum.block_count() {
+    let mut bit_iter = bits.iter();
+    'blocks: for block_index in 0..spectrum.block_count() {
         let block = spectrum
             .block_mut(block_index)
             .ok_or(StegoError::SizeOverflow)?;
         for coefficient in block.iter_mut().skip(1) {
-            if bit_index >= bits.len() {
-                break;
-            }
-            let bit = bits[bit_index];
-            let quantized = (*coefficient / quantization_step).round() as i64;
-            let adjusted = if (quantized & 1) as u8 == bit {
-                quantized
-            } else {
-                quantized + 1
+            let Some(&bit) = bit_iter.next() else {
+                break 'blocks;
             };
-            *coefficient = adjusted as f64 * quantization_step;
-            bit_index += 1;
+            *coefficient = qim_embed(*coefficient, bit, quantization_step);
         }
     }
 
@@ -102,7 +133,7 @@ pub fn extract(
     decode_payload_from_bits(&bits)
 }
 
-/// Extracts raw embedded bits from AC coefficients of block DCTs.
+/// Extracts raw embedded bits from AC coefficients of complete block DCTs.
 pub fn extract_bits(
     samples: &[f64],
     config: BlockDctConfig,
@@ -110,34 +141,38 @@ pub fn extract_bits(
 ) -> Result<Vec<u8>, StegoError> {
     let transform = BlockDct::new(config).map_err(StegoError::Transform)?;
     let spectrum = transform.analyze(samples).map_err(StegoError::Transform)?;
-    let usable_bits = spectrum.block_count() * config.block_size().saturating_sub(1);
+    let full_blocks = full_block_count(samples.len(), config.block_size(), config.hop_size());
+    let usable_bits = embedding_capacity(samples, config)?.coefficient_bits();
 
     let mut bits = Vec::with_capacity(usable_bits);
-    for block_index in 0..spectrum.block_count() {
+    for block_index in 0..full_blocks {
         let block = spectrum
             .block(block_index)
             .ok_or(StegoError::SizeOverflow)?;
         for coefficient in block.iter().skip(1) {
-            let quantized = (*coefficient / quantization_step).round() as i64;
-            bits.push((quantized & 1) as u8);
+            bits.push(qim_extract(*coefficient, quantization_step));
         }
     }
     Ok(bits)
 }
 
-fn decode_payload_from_bits(bits: &[u8]) -> Result<TestPayload, StegoError> {
-    let header_bits = OVERHEAD_BYTES * 8;
+/// Rebuilds a test payload from extracted bits.
+///
+/// The header (signature, version, algorithm, flags) is validated before the
+/// declared length is used, so a signal without payload is reported as
+/// [`StegoError::NoPayload`].
+pub(crate) fn decode_payload_from_bits(bits: &[u8]) -> Result<TestPayload, StegoError> {
+    let header_bits = HEADER_LEN * 8;
     if bits.len() < header_bits {
         return Err(StegoError::MissingPayload);
     }
 
     let header_bytes = bits_to_bytes(&bits[..header_bits])?;
-    let declared_length = u32::from_le_bytes([
-        header_bytes[8],
-        header_bytes[9],
-        header_bytes[10],
-        header_bytes[11],
-    ]) as usize;
+    let (_, declared_length) = match TestPayload::validate_header(&header_bytes) {
+        Ok(header) => header,
+        Err(PayloadError::InvalidMagic) => return Err(StegoError::NoPayload),
+        Err(error) => return Err(StegoError::Payload(error)),
+    };
 
     let needed_bytes = OVERHEAD_BYTES
         .checked_add(declared_length)
@@ -203,6 +238,57 @@ mod tests {
     fn unmodified_signal_does_not_decode_as_a_payload() {
         let config = BlockDctConfig::rectangular(64).expect("valid config");
         let samples = signal(4096);
-        assert!(extract(&samples, config, QUANTIZATION_STEP).is_err());
+        assert!(matches!(
+            extract(&samples, config, QUANTIZATION_STEP),
+            Err(StegoError::NoPayload)
+        ));
+    }
+
+    #[test]
+    fn capacity_excludes_a_final_partial_block() {
+        let config = BlockDctConfig::rectangular(64).expect("valid config");
+        let capacity = embedding_capacity(&signal(64 * 10 + 37), config).expect("capacity");
+        assert_eq!(capacity.coefficient_bits(), 10 * 63);
+        let capacity = embedding_capacity(&signal(63), config).expect("capacity");
+        assert_eq!(capacity.coefficient_bits(), 0);
+    }
+
+    #[test]
+    fn maximum_payload_round_trips_when_length_is_not_a_block_multiple() {
+        let config = BlockDctConfig::rectangular(64).expect("valid config");
+        let samples: Vec<f64> = signal(4096 + 37).iter().map(|v| v * 1000.0).collect();
+        let capacity = embedding_capacity(&samples, config).expect("capacity");
+        let payload = TestPayload::new(
+            PayloadAlgorithm::BlockDct,
+            vec![0xa5; capacity.payload_bytes()],
+        )
+        .expect("valid payload");
+
+        let stego =
+            embed(&samples, &payload, config, QUANTIZATION_STEP).expect("embedding should succeed");
+        let rounded: Vec<f64> = stego.iter().map(|v| v.round()).collect();
+        let extracted =
+            extract(&rounded, config, QUANTIZATION_STEP).expect("extraction should succeed");
+        assert_eq!(extracted, payload);
+    }
+
+    #[test]
+    fn qim_moves_to_the_nearest_lattice_point_with_the_right_parity() {
+        let step = QUANTIZATION_STEP;
+        for &coefficient in &[-40.3, -17.0, -8.1, -0.2, 0.0, 3.9, 7.9, 8.1, 23.5, 100.0] {
+            for bit in [0u8, 1] {
+                let modulated = qim_embed(coefficient, bit, step);
+                assert_eq!(qim_extract(modulated, step), bit);
+                assert!(
+                    (modulated - coefficient).abs() <= step + 1e-9,
+                    "{coefficient} -> {modulated}"
+                );
+            }
+        }
+        // 8.1 / 16 = 0.506 rounds to the odd index 1; for bit 0 the residual
+        // is negative, so the lower even neighbour (0) is used. 23.5 / 16 =
+        // 1.469 has a positive residual, so the upper neighbour (32) is used.
+        assert_eq!(qim_embed(8.1, 0, step), 0.0);
+        assert_eq!(qim_embed(23.5, 0, step), 32.0);
     }
 }

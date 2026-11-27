@@ -187,14 +187,18 @@ impl PcmAudio {
 
     /// Builds a PCM audio buffer from `f64` samples.
     ///
-    /// Samples are rounded to the nearest integer and clamped to the supported
-    /// range for the requested bit depth.
+    /// Samples are rounded to the nearest integer. A rounded sample outside the
+    /// range of the requested bit depth is rejected with
+    /// [`AudioError::SampleOutOfRange`]; use
+    /// [`PcmAudio::from_f64_samples_saturating`] to clip explicitly instead.
     pub fn from_f64_samples(
         channels: u16,
         sample_rate: u32,
         bits_per_sample: u16,
         samples: &[f64],
     ) -> Result<Self, AudioError> {
+        // Validate first: the range computation below needs bits_per_sample >= 1.
+        validate_spec(channels, sample_rate, bits_per_sample)?;
         let mut converted = Vec::new();
         converted
             .try_reserve_exact(samples.len())
@@ -218,6 +222,53 @@ impl PcmAudio {
         }
 
         Self::new(channels, sample_rate, bits_per_sample, converted)
+    }
+}
+
+impl PcmAudio {
+    /// Builds a PCM audio buffer from `f64` samples, clipping to the range.
+    ///
+    /// Samples are rounded to the nearest integer and saturated to the range
+    /// of the requested bit depth. Non-finite samples are rejected. Returns
+    /// the audio and the number of samples that were clipped, so the caller
+    /// can decide whether clipping is acceptable.
+    pub fn from_f64_samples_saturating(
+        channels: u16,
+        sample_rate: u32,
+        bits_per_sample: u16,
+        samples: &[f64],
+    ) -> Result<(Self, usize), AudioError> {
+        validate_spec(channels, sample_rate, bits_per_sample)?;
+        let mut converted = Vec::new();
+        converted
+            .try_reserve_exact(samples.len())
+            .map_err(|source| AudioError::Allocation {
+                sample_count: samples.len(),
+                source,
+            })?;
+
+        let minimum = -(1_i64 << (bits_per_sample - 1)) as f64;
+        let maximum = ((1_i64 << (bits_per_sample - 1)) - 1) as f64;
+        let mut clipped = 0usize;
+
+        for (index, sample) in samples.iter().enumerate() {
+            if !sample.is_finite() {
+                return Err(AudioError::SampleOutOfRange {
+                    index,
+                    bits_per_sample,
+                });
+            }
+            let rounded = sample.round();
+            let bounded = rounded.clamp(minimum, maximum);
+            if bounded != rounded {
+                clipped += 1;
+            }
+            // The value is integral and within the i32 range of the bit depth.
+            converted.push(bounded as i32);
+        }
+
+        let audio = Self::new(channels, sample_rate, bits_per_sample, converted)?;
+        Ok((audio, clipped))
     }
 }
 

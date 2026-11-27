@@ -104,7 +104,7 @@ pub enum CryptoError {
     InvalidParams(argon2::Error),
     #[error("Argon2 key derivation failed: {0}")]
     KeyDerivation(argon2::Error),
-    #[error("AES-256-GCM operation failed")]
+    #[error("decryption failed: wrong password or corrupted data")]
     Cipher,
     #[error("random number generation failed: {0}")]
     Random(#[from] getrandom::Error),

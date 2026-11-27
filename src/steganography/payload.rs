@@ -116,12 +116,17 @@ impl TestPayload {
         Ok(bytes)
     }
 
-    /// Decodes a complete payload, including header, data and checksum.
-    pub fn decode(bytes: &[u8]) -> Result<Self, PayloadError> {
-        if bytes.len() < OVERHEAD_BYTES {
+    /// Validates the fixed header and returns the declared data length.
+    ///
+    /// Only the first [`HEADER_LEN`] bytes are inspected. Signature, version,
+    /// algorithm and reserved flags are checked before the length is trusted,
+    /// so random data is reported as [`PayloadError::InvalidMagic`] rather
+    /// than as an implausible length.
+    pub fn validate_header(bytes: &[u8]) -> Result<(PayloadAlgorithm, usize), PayloadError> {
+        if bytes.len() < HEADER_LEN {
             return Err(PayloadError::TooShort {
                 actual: bytes.len(),
-                minimum: OVERHEAD_BYTES,
+                minimum: HEADER_LEN,
             });
         }
         if bytes[..4] != MAGIC {
@@ -141,6 +146,18 @@ impl TestPayload {
         let length = u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]);
         let length =
             usize::try_from(length).map_err(|_| PayloadError::PayloadTooLarge(length as usize))?;
+        Ok((algorithm, length))
+    }
+
+    /// Decodes a complete payload, including header, data and checksum.
+    pub fn decode(bytes: &[u8]) -> Result<Self, PayloadError> {
+        if bytes.len() < OVERHEAD_BYTES {
+            return Err(PayloadError::TooShort {
+                actual: bytes.len(),
+                minimum: OVERHEAD_BYTES,
+            });
+        }
+        let (algorithm, length) = Self::validate_header(bytes)?;
         let expected = HEADER_LEN
             .checked_add(length)
             .and_then(|total| total.checked_add(CHECKSUM_LEN))

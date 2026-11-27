@@ -2,11 +2,31 @@
 
 ## État actuel
 
-Le module `freqveil::steganography` définit et implémente le format du payload
-de test non chiffré, la conversion octets/bits et le calcul de capacité. Aucune
-insertion dans les coefficients DCT et aucune extraction depuis un signal audio
-ne sont encore implémentées. Le format décrit ici est un jalon expérimental,
-pas le format sécurisé final.
+Le module `freqveil::steganography` définit le cadre `FVTP`, la conversion
+octets/bits, le calcul de capacité et l'insertion/extraction QIM. Le module
+`freqveil::crypto` définit le conteneur chiffré `FVCR`.
+
+## Données réellement insérées par `encode`
+
+La commande `encode` imbrique trois couches :
+
+```text
+FVTP (algorithme 0, CRC-32, en clair dans le signal)
+└── FVCR (Argon2id + AES-256-GCM)
+    └── FVTP (algorithme 0, CRC-32, chiffré)
+        └── données utilisateur
+```
+
+Surcharge totale : `16 + 72 + 16 = 104` octets, soit 832 bits. Le cadre `FVTP`
+extérieur permet au décodeur de reconnaître la présence d'un payload et de
+connaître sa longueur avant tout calcul Argon2. Le `FVTP` intérieur est
+redondant avec l'authentification GCM : il pourra être supprimé dans une
+version 2 du format.
+
+Conséquence : la signature `FVTP` et l'en-tête `FVCR` (paramètres Argon2, sel,
+nonce) sont lisibles par quiconque connaît l'algorithme. La présence d'un
+payload n'est donc pas dissimulée à un analyste qui connaît `freqveil` (voir
+`docs/SECURITY.md`).
 
 ## Payload de test, version 1
 
@@ -81,6 +101,10 @@ octets de payload = bits nets / 8
 `(n + 16) * 8 <= bits bruts`. La capacité est donc exprimée en bits bruts, en
 bits nets après surcharge et en octets entiers de données utilisateur.
 
+Seuls les blocs **complets** comptent : un dernier bloc partiel ne peut pas
+transporter de bits (voir `docs/ALGORITHMS.md`). La commande `analyze` soustrait
+ensuite la surcharge totale de 104 octets décrite plus haut.
+
 Cette estimation n'inclut pas encore :
 
 - un préambule ou une synchronisation supplémentaire au-delà de la signature ;
@@ -88,12 +112,13 @@ Cette estimation n'inclut pas encore :
 - les paramètres exacts de l'algorithme d'insertion au-delà du pas `Q = 16`.
 
 La sélection des coefficients est désormais définie : tous les coefficients AC
-(`1..N`) de chaque bloc rectangulaire de 64 échantillons, à raison d'un bit
-par coefficient. Le coefficient DC est exclu.
+(`1..N`) de chaque bloc rectangulaire **complet** de 64 échantillons, à raison
+d'un bit par coefficient. Le coefficient DC est exclu.
 
-Cette estimation reste théorique : elle ne doit pas être présentée comme une
-capacité garantie tant que l'insertion réelle et les essais d'encodage ne
-l'ont pas vérifiée.
+La capacité annoncée par `analyze` est vérifiée par un test d'intégration :
+encodage puis décodage à la limite exacte, sur une longueur qui n'est pas un
+multiple de 64. Un signal proche de la pleine échelle peut toutefois faire
+échouer l'encodage (écrêtage).
 
 ## Synchronisation
 
@@ -101,8 +126,10 @@ L'insertion commence au premier échantillon et utilise la configuration de
 blocs rectangulaires de 64 échantillons. La signature `FVTP` est le premier
 champ du payload encodé. Aucun balayage de synchronisation n'est implémenté :
 le décodeur doit utiliser la même configuration et le même alignement que
-l'encodeur. Un signal sans payload ou une configuration différente produit une
-erreur de format ou de CRC.
+l'encodeur. Le décodeur valide la signature, la version, l'algorithme et les
+drapeaux **avant** d'utiliser la longueur déclarée. Un signal sans payload est
+donc signalé comme tel (« no freqveil payload found ») au lieu d'une erreur de
+longueur. Une configuration différente produit une erreur de format ou de CRC.
 
 ## Conteneur chiffré
 

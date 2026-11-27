@@ -1,8 +1,11 @@
 use crate::dsp::DspError;
 use crate::dsp::{selected_bins, FftBlock, FftBlockConfig};
 use crate::steganography::capacity::PayloadCapacity;
-use crate::steganography::payload::{TestPayload, OVERHEAD_BYTES};
-use crate::steganography::{bits_to_bytes, bytes_to_bits, BitError, PayloadError};
+use crate::steganography::embedding::{
+    decode_payload_from_bits, full_block_count, qim_embed, qim_extract, StegoError,
+};
+use crate::steganography::payload::TestPayload;
+use crate::steganography::{bytes_to_bits, BitError, PayloadError};
 
 use thiserror::Error;
 
@@ -12,6 +15,8 @@ pub enum FftStegoError {
     CapacityExceeded { needed: usize, available: usize },
     #[error("not enough embedded bits to contain a payload header")]
     MissingPayload,
+    #[error("no freqveil payload found (signature not present)")]
+    NoPayload,
     #[error("embedded payload is truncated")]
     TruncatedPayload,
     #[error("embedded payload size overflows the address space")]
@@ -27,13 +32,9 @@ pub enum FftStegoError {
 pub const FFT_QUANTIZATION_STEP: f64 = 16.0;
 
 pub fn fft_capacity(samples: &[f64], block_size: usize) -> Result<PayloadCapacity, FftStegoError> {
-    let blocks = if samples.is_empty() {
-        0
-    } else if samples.len() <= block_size {
-        1
-    } else {
-        1 + (samples.len() - block_size).div_ceil(block_size)
-    };
+    // Only complete blocks can carry bits: a zero-padded final block is not
+    // reproduced by the synthesis.
+    let blocks = full_block_count(samples.len(), block_size, block_size);
     let usable_bits = blocks
         .checked_mul(selected_bins(block_size).len())
         .ok_or(FftStegoError::SizeOverflow)?;
@@ -62,28 +63,21 @@ pub fn fft_embed(
         .map_err(FftStegoError::Transform)?;
     let bins = selected_bins(block_size);
 
-    let mut bit_index = 0;
-    for block_index in 0..spectrum.block_count() {
+    let mut bit_iter = bits.iter();
+    'blocks: for block_index in 0..spectrum.block_count() {
         let block = spectrum
             .block_mut(block_index)
             .ok_or(FftStegoError::SizeOverflow)?;
         for &bin in &bins {
-            if bit_index >= bits.len() {
-                break;
-            }
+            let Some(&bit) = bit_iter.next() else {
+                break 'blocks;
+            };
             let conjugate = if bin == 0 || bin == block_size / 2 {
                 None
             } else {
                 Some(block_size - bin)
             };
-            let bit = bits[bit_index];
-            let quantized = (block[bin].re / quantization_step).round() as i64;
-            let adjusted = if (quantized & 1) as u8 == bit {
-                quantized
-            } else {
-                quantized + 1
-            };
-            let value = adjusted as f64 * quantization_step;
+            let value = qim_embed(block[bin].re, bit, quantization_step);
             block[bin].re = value;
             if let Some(conj) = conjugate {
                 block[conj].re = value;
@@ -91,7 +85,6 @@ pub fn fft_embed(
             if bin == block_size / 2 {
                 block[bin].im = 0.0;
             }
-            bit_index += 1;
         }
     }
 
@@ -106,28 +99,24 @@ pub fn fft_extract(
     quantization_step: f64,
 ) -> Result<TestPayload, FftStegoError> {
     let bits = fft_extract_bits(samples, block_size, quantization_step)?;
-    let header_bits = OVERHEAD_BYTES * 8;
-    if bits.len() < header_bits {
-        return Err(FftStegoError::MissingPayload);
+    decode_payload_from_bits(&bits).map_err(FftStegoError::from)
+}
+
+impl From<StegoError> for FftStegoError {
+    fn from(error: StegoError) -> Self {
+        match error {
+            StegoError::CapacityExceeded { needed, available } => {
+                Self::CapacityExceeded { needed, available }
+            }
+            StegoError::MissingPayload => Self::MissingPayload,
+            StegoError::NoPayload => Self::NoPayload,
+            StegoError::TruncatedPayload => Self::TruncatedPayload,
+            StegoError::SizeOverflow => Self::SizeOverflow,
+            StegoError::Transform(error) => Self::Transform(error),
+            StegoError::Bit(error) => Self::Bit(error),
+            StegoError::Payload(error) => Self::Payload(error),
+        }
     }
-    let header_bytes = bits_to_bytes(&bits[..header_bits])?;
-    let declared_length = u32::from_le_bytes([
-        header_bytes[8],
-        header_bytes[9],
-        header_bytes[10],
-        header_bytes[11],
-    ]) as usize;
-    let needed_bytes = OVERHEAD_BYTES
-        .checked_add(declared_length)
-        .ok_or(FftStegoError::SizeOverflow)?;
-    let needed_bits = needed_bytes
-        .checked_mul(8)
-        .ok_or(FftStegoError::SizeOverflow)?;
-    if needed_bits > bits.len() {
-        return Err(FftStegoError::TruncatedPayload);
-    }
-    let payload_bytes = bits_to_bytes(&bits[..needed_bits])?;
-    TestPayload::decode(&payload_bytes).map_err(FftStegoError::Payload)
 }
 
 pub fn fft_extract_bits(
@@ -140,16 +129,18 @@ pub fn fft_extract_bits(
         .analyze(samples)
         .map_err(FftStegoError::Transform)?;
     let bins = selected_bins(block_size);
-    let usable_bits = spectrum.block_count() * bins.len();
+    let full_blocks = full_block_count(samples.len(), block_size, block_size);
+    let usable_bits = full_blocks
+        .checked_mul(bins.len())
+        .ok_or(FftStegoError::SizeOverflow)?;
 
     let mut bits = Vec::with_capacity(usable_bits);
-    for block_index in 0..spectrum.block_count() {
+    for block_index in 0..full_blocks {
         let block = spectrum
             .block(block_index)
             .ok_or(FftStegoError::SizeOverflow)?;
         for &bin in &bins {
-            let quantized = (block[bin].re / quantization_step).round() as i64;
-            bits.push((quantized & 1) as u8);
+            bits.push(qim_extract(block[bin].re, quantization_step));
         }
     }
     Ok(bits)

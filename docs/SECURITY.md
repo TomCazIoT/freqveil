@@ -59,12 +59,28 @@ générique, sans révéler la cause.
 
 Ces tests vérifient l'intégration, pas la résistance à une attaque réelle.
 
+## Fichiers de sortie
+
+- `encode` et `decode` écrivent d'abord dans un fichier temporaire du
+  répertoire de destination. Le fichier n'est mis en place qu'après succès
+  complet : par lien physique sans `--force`, ce qui n'écrase jamais rien, ou
+  par `rename` avec `--force`. Un échec ne détruit donc pas un fichier existant.
+- Une sortie identique à l'entrée est refusée, même avec `--force`.
+- Le fichier extrait par `decode` est créé avec les droits `0600` sous Unix.
+- `encode` vérifie que le payload se ré-extrait des échantillons PCM entiers
+  avant d'écrire.
+
 ## Limites
 
-- Le conteneur n'est pas encore relié au payload de test ni à la
-  stéganographie.
-- Aucun mot de passe n'est demandé à l'utilisateur et aucun fichier n'est
-  protégé.
+- **Présence détectable.** La signature `FVTP`, la longueur et l'en-tête `FVCR`
+  (signature, paramètres Argon2id, sel, nonce) sont insérés en clair dans
+  l'ordre des coefficients. Toute personne qui connaît l'algorithme peut
+  confirmer la présence d'un payload. Le contenu reste confidentiel, mais sa
+  présence ne l'est pas.
+- Le mot de passe et la clé dérivée ne sont pas effacés de la mémoire après
+  usage (pas de `zeroize`).
+- Le texte passé par `--message` est visible dans la liste des processus et
+  l'historique du shell. Pour un contenu sensible, préférer `--file`.
 - La stéganographie ne rend pas la présence des données invisible ; le
   chiffrement ne rend pas l'analyse stéganographique inutile.
 - Aucune garantie de sécurité absolue n'est fournie.

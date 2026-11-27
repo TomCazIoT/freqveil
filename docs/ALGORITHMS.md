@@ -100,15 +100,26 @@ coefficients DCT. Paramètres actuels :
 - coefficients utilisés : tous les coefficients AC (`1..64`) de chaque bloc ;
   le coefficient DC (`0`) est exclu pour éviter une dérive de la moyenne ;
 - pas de quantification : `Q = 16` ;
-- un bit par coefficient AC, soit 63 bits par bloc.
+- un bit par coefficient AC, soit 63 bits par bloc **complet**. Un dernier bloc
+  partiel n'est jamais utilisé : la synthèse ne réécrit que ses premiers
+  échantillons, et à la ré-analyse il est complété par des zéros, ce qui donne
+  d'autres coefficients. Il ne peut donc pas transporter de bits.
 
 Encodage d'un bit `b` dans un coefficient `c` :
 
 ```text
 q = round(c / Q)
-si (q mod 2) != b : q = q + 1
+si (q mod 2) != b :
+    si c / Q >= q : q = q + 1   (voisin du côté du résidu)
+    sinon         : q = q - 1
 c' = q * Q
 ```
+
+Le voisin choisi est celui du côté du résidu : la modification est bornée par
+`Q`, contre `1,5 Q` avec un décalage systématique `q + 1`, et le biais vers le
+haut disparaît. L'extraction ne lit que la parité, donc les deux voisins se
+décodent de la même façon. Ce choix est compatible avec les fichiers produits
+par les versions précédentes.
 
 Extraction :
 
@@ -120,13 +131,22 @@ b = q mod 2
 La quantification est suffisamment grossière pour survivre à la conversion des
 échantillons reconstruits en PCM entier : pour `N = 64`, une erreur
 d'arrondi d'un demi-échantillon produit une erreur de coefficient d'environ
-`sqrt(64) / 2 = 4`, inférieure à `Q / 2 = 8`. Le bit est donc récupéré même
-après lecture/écriture WAV PCM.
+`sqrt(64) / 2 = 4`, inférieure à `Q / 2 = 8`. Le bit est donc récupéré après
+lecture/écriture WAV PCM **tant qu'aucun échantillon n'est écrêté**. Un signal
+proche de la pleine échelle peut être écrêté après insertion. Pour ne pas
+dépendre de cette hypothèse, la commande `encode` ré-extrait le payload depuis
+les échantillons entiers avant d'écrire le fichier. En cas d'échec, elle refuse
+d'écrire et indique la réduction de niveau à appliquer.
 
 L'extraction suppose que l'insertion commence au premier échantillon et que la
 même configuration de blocs est utilisée. Aucun balayage de synchronisation
 n'est implémenté : un signal sans payload produit une erreur de format ou de
 CRC. Les données sont lues dans l'ordre des blocs et des coefficients AC.
+
+Pour un fichier stéréo, l'insertion opère actuellement sur le flux
+**entrelacé** L/R : un bloc de 64 échantillons contient 32 trames. C'est une
+limite connue (voir `docs/AUDIT.md`, P1-1). La correction demande une nouvelle
+version du format.
 
 ## Métriques de qualité
 
@@ -147,7 +167,8 @@ préfixe commun. Un SNR infini est affiché lorsque l'erreur est nulle.
 Une méthode expérimentale utilise une FFT complexe par blocs rectangulaires non
 recouvrants. Les coefficients indépendants d'un signal réel sont les bins
 `1..=N/2`. L'insertion modifie la partie réelle de chaque bin sélectionné et
-de son conjugué, avec le même pas `Q = 16`. La partie imaginaire est conservée
+de son conjugué, avec le même pas `Q = 16` et la même règle QIM. Seuls les
+blocs complets sont utilisés. La partie imaginaire est conservée
 pour préserver la symétrie conjuguée. La capacité est de `N/2` bits par bloc,
 soit 32 bits pour `N = 64`, contre 63 bits pour la DCT.
 
@@ -173,19 +194,33 @@ synthétique de 8192 échantillons, DCT rectangulaire `N = 64`, `Q = 16` :
 
 | Transformation | BER mesuré | Payload récupéré |
 | --- | ---: | --- |
-| Volume ×0,5 | 0,2742 | non |
+| Volume ×0,5 | 0,3306 | non |
 | Volume ×2,0 | 0,3992 | non |
 | Bruit additif, amplitude 1 | 0,0000 | oui |
-| Bruit additif, amplitude 5 | 0,0121 | non |
-| Quantification 12 bits | 0,0887 | non |
-| Quantification 8 bits | 0,4597 | non |
+| Bruit additif, amplitude 5 | 0,0161 | non |
+| Quantification 12 bits | 0,0927 | non |
+| Quantification 8 bits | 0,4839 | non |
 | Troncature à 4096 échantillons | 0,0000 | oui |
 | Recadrage 1024..5120 | 0,4556 | non |
-| Rééchantillonnage ×0,5 | 0,4919 | non |
-| Rééchantillonnage ×2,0 | 0,4879 | non |
+| Rééchantillonnage ×0,5 | 0,5040 | non |
+| Rééchantillonnage ×2,0 | 0,4435 | non |
 | Conversion mono | 0,0000 | oui |
 | MP3 128 kbps | 0,3992 | non |
 | MP3 64 kbps | 0,3992 | non |
+
+Mesures refaites après le passage à la QIM « au voisin le plus proche ».
+Précautions de lecture :
+
+- Un BER de 0,5 correspond au hasard : ce n'est pas une récupération partielle.
+- La valeur 0,3992, identique pour le volume ×2 et les deux débits MP3, est la
+  proportion de bits à 1 du payload de test. L'extraction rend alors des bits
+  tous nuls. Pour le volume ×2, `round(2q)` est toujours pair. Pour le MP3, le
+  délai de l'encodeur n'est pas compensé : ce chiffre reflète une désynchronisation
+  et pas une mesure de robustesse du codec.
+- La « conversion mono » est mesurée sur un signal **mono**, où elle ne change
+  rien. Elle ne dit rien du cas stéréo.
+- `ResampleNearest` est un rééchantillonnage par plus proche voisin, sans
+  filtrage. Ce n'est pas un rééchantillonneur réaliste.
 
 Ces résultats montrent que la QIM à pas fixe n'est pas invariante à
 l'échelle, n'est pas robuste au rééchantillonnage ni au recadrage, et
