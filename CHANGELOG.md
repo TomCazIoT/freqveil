@@ -27,3 +27,27 @@ Les changements notables du projet sont consignés ici.
   erreurs de configuration.
 - Ajout de l'exemple `dsp_error` pour mesurer l'erreur numérique de
   reconstruction.
+
+## [Non publié] - Payload de test et capacité
+
+- Ajout du module `freqveil::steganography` avec le format de payload de test
+  versionné `FVTP`, en-tête, longueur et CRC-32.
+- Ajout de la conversion octets/bits MSB-first et de la conversion inverse.
+- Ajout du calcul de capacité brute, de la surcharge du format et de la
+  capacité nette en octets.
+- Ajout des tests de validation du format, de troncature, de corruption, de
+  bits invalides et de capacité.
+- Le payload n'est pas encore inséré dans un signal audio ; aucune
+  cryptographie n'est fournie.
+
+## [Non publié] - Insertion et extraction DCT
+
+- Ajout de l'insertion QIM du payload de test dans les coefficients AC d'une
+  DCT par blocs rectangulaires de 64 échantillons, avec le pas `Q = 16`.
+- Ajout de l'extraction correspondante et de la détection de payload absent,
+  tronqué ou invalide.
+- Ajout des méthodes de conversion `PcmAudio` vers/depuis des échantillons
+  `f64`.
+- Ajout des tests aller-retour sur signaux `f64`, WAV PCM 16 bits mono et WAV
+  PCM 8 bits stéréo.
+- Aucun chiffrement ni authentification cryptographique n'est fourni.

@@ -2,9 +2,10 @@
 
 `freqveil` est un outil expérimental en ligne de commande consacré à la
 stéganographie audio. Le dépôt contient une CLI minimale (`--help`,
-`--version`), une bibliothèque de lecture/écriture WAV PCM entier et un
-laboratoire DSP à base de DCT par blocs. Aucun algorithme stéganographique ou
-chiffrement n'est encore implémenté.
+`--version`), une bibliothèque de lecture/écriture WAV PCM entier, un
+laboratoire DSP à base de DCT par blocs et l'insertion/extraction d'un payload
+de test non chiffré dans les coefficients DCT. Aucun chiffrement n'est encore
+implémenté.
 
 ## Prérequis
 
@@ -35,6 +36,14 @@ mesure d'erreur :
 cargo run --release --example dsp_error
 ```
 
+L'API Rust `freqveil::steganography` fournit le format du payload de test
+versionné (`FVTP`), la conversion octets/bits MSB-first, le calcul de capacité
+et l'insertion/extraction QIM dans les coefficients AC d'une DCT par blocs
+rectangulaires de 64 échantillons, avec le pas `Q = 16`. Le format inclut un
+CRC-32 de détection de corruption, pas une authentification cryptographique.
+L'extraction suppose le même alignement et la même configuration que
+l'insertion. Voir `docs/FORMAT.md` et `docs/ALGORITHMS.md`.
+
 ## Contrôles qualité
 
 ```sh
@@ -49,10 +58,10 @@ pull requests.
 
 ## Feuille de route
 
-La prochaine étape prévue est un payload de test inséré dans les coefficients
-DCT, sans chiffrement. La cryptographie AES-256-GCM/Argon2id, les commandes
-`encode`/`decode` et l'analyse de capacité viendront ensuite. Ces éléments sont
-des travaux futurs, pas des capacités disponibles dans cette version.
+La prochaine étape prévue est l'intégration cryptographique AES-256-GCM et
+Argon2id, puis les commandes `encode`/`decode` et l'analyse de capacité. Ces
+éléments sont des travaux futurs, pas des capacités disponibles dans cette
+version.
 
 Les limites de sécurité, de format et d'algorithmes seront documentées au
 fur et à mesure de leur implémentation. La stéganographie ne garantit ni

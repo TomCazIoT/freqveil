@@ -111,6 +111,12 @@ impl DctSpectrum {
         let end = start.checked_add(self.block_size)?;
         self.coefficients.get(start..end)
     }
+
+    pub fn block_mut(&mut self, index: usize) -> Option<&mut [f64]> {
+        let start = index.checked_mul(self.block_size)?;
+        let end = start.checked_add(self.block_size)?;
+        self.coefficients.get_mut(start..end)
+    }
 }
 
 /// Block-wise DCT analysis and synthesis.
@@ -143,6 +149,10 @@ impl BlockDct {
 
     pub fn config(&self) -> BlockDctConfig {
         self.config
+    }
+
+    pub fn block_count_for(&self, sample_count: usize) -> usize {
+        block_count(sample_count, self.config.block_size, self.config.hop_size).unwrap_or(0)
     }
 
     /// Transforms `samples` into blocks of orthonormal DCT-II coefficients.

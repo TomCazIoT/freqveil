@@ -176,6 +176,49 @@ impl PcmAudio {
     pub fn duration_seconds(&self) -> f64 {
         self.samples.len() as f64 / f64::from(self.channels) / f64::from(self.sample_rate)
     }
+
+    /// Converts the stored integer samples to `f64` without scaling.
+    pub fn to_f64_samples(&self) -> Vec<f64> {
+        self.samples
+            .iter()
+            .map(|sample| f64::from(*sample))
+            .collect()
+    }
+
+    /// Builds a PCM audio buffer from `f64` samples.
+    ///
+    /// Samples are rounded to the nearest integer and clamped to the supported
+    /// range for the requested bit depth.
+    pub fn from_f64_samples(
+        channels: u16,
+        sample_rate: u32,
+        bits_per_sample: u16,
+        samples: &[f64],
+    ) -> Result<Self, AudioError> {
+        let mut converted = Vec::new();
+        converted
+            .try_reserve_exact(samples.len())
+            .map_err(|source| AudioError::Allocation {
+                sample_count: samples.len(),
+                source,
+            })?;
+
+        let minimum = -(1_i64 << (bits_per_sample - 1));
+        let maximum = (1_i64 << (bits_per_sample - 1)) - 1;
+
+        for (index, sample) in samples.iter().enumerate() {
+            let rounded = sample.round();
+            if rounded < minimum as f64 || rounded > maximum as f64 {
+                return Err(AudioError::SampleOutOfRange {
+                    index,
+                    bits_per_sample,
+                });
+            }
+            converted.push(rounded as i32);
+        }
+
+        Self::new(channels, sample_rate, bits_per_sample, converted)
+    }
 }
 
 fn validate_spec(channels: u16, sample_rate: u32, bits_per_sample: u16) -> Result<(), AudioError> {

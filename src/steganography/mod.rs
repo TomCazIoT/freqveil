@@ -1,0 +1,18 @@
+//! Payload framing, bit packing and capacity for steganography experiments.
+//!
+//! This module defines the unencrypted test payload used by the first
+//! embedding experiments. The CRC-32 detects accidental corruption only; it is
+//! not a cryptographic authentication mechanism. Encryption and authentication
+//! are introduced in a later step.
+
+mod bits;
+mod capacity;
+mod embedding;
+mod payload;
+
+pub use bits::{bits_to_bytes, bytes_to_bits, BitError};
+pub use capacity::{PayloadCapacity, MAX_PAYLOAD_BYTES};
+pub use embedding::{embed, embedding_capacity, extract, StegoError, QUANTIZATION_STEP};
+pub use payload::{
+    PayloadAlgorithm, PayloadError, TestPayload, FORMAT_VERSION, HEADER_LEN, MAGIC, OVERHEAD_BYTES,
+};

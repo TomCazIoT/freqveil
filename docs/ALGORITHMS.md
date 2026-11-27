@@ -2,10 +2,15 @@
 
 ## État actuel
 
+## État actuel
+
 Le module `freqveil::dsp` fournit une DCT orthonormée et une transformée par
-blocs avec fenêtre rectangulaire ou sinus. Aucune insertion de données, aucune
-synchronisation, aucun chiffrement et aucune mesure de qualité ou de robustesse
-ne sont encore implémentés.
+blocs avec fenêtre rectangulaire ou sinus. Le module
+`freqveil::steganography` définit le payload de test non chiffré, le modèle
+de capacité et l'insertion/extraction QIM dans les coefficients DCT. Aucune
+synchronisation par balayage, aucun chiffrement et aucune mesure de qualité
+ou de robustesse ne sont encore implémentés. Le format de payload et la
+capacité sont décrits dans `docs/FORMAT.md`.
 
 ## DCT-II / DCT-III orthonormée
 
@@ -84,6 +89,43 @@ synthétique de 10 000 échantillons :
 Ces valeurs sont des mesures sur un jeu de test, pas une garantie universelle.
 Les tests d'intégration imposent des seuils de `1e-10` pour les blocs
 rectangulaires et `1e-9` pour les blocs sinus.
+
+## Stéganographie de test : modulation QIM
+
+L'insertion utilise la modulation par index de quantification (QIM) sur les
+coefficients DCT. Paramètres actuels :
+
+- transformée : DCT par blocs rectangulaires, `N = 64`, saut `H = 64` ;
+- coefficients utilisés : tous les coefficients AC (`1..64`) de chaque bloc ;
+  le coefficient DC (`0`) est exclu pour éviter une dérive de la moyenne ;
+- pas de quantification : `Q = 16` ;
+- un bit par coefficient AC, soit 63 bits par bloc.
+
+Encodage d'un bit `b` dans un coefficient `c` :
+
+```text
+q = round(c / Q)
+si (q mod 2) != b : q = q + 1
+c' = q * Q
+```
+
+Extraction :
+
+```text
+q = round(c' / Q)
+b = q mod 2
+```
+
+La quantification est suffisamment grossière pour survivre à la conversion des
+échantillons reconstruits en PCM entier : pour `N = 64`, une erreur
+d'arrondi d'un demi-échantillon produit une erreur de coefficient d'environ
+`sqrt(64) / 2 = 4`, inférieure à `Q / 2 = 8`. Le bit est donc récupéré même
+après lecture/écriture WAV PCM.
+
+L'extraction suppose que l'insertion commence au premier échantillon et que la
+même configuration de blocs est utilisée. Aucun balayage de synchronisation
+n'est implémenté : un signal sans payload produit une erreur de format ou de
+CRC. Les données sont lues dans l'ordre des blocs et des coefficients AC.
 
 ## Limites
 

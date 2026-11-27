@@ -3,15 +3,17 @@
 ## État actuel
 
 La CLI minimale (`src/main.rs`, `src/cli.rs`) expose l'aide et la version via
-`clap`. La bibliothèque (`src/lib.rs`) expose deux modules indépendants de la
+`clap`. La bibliothèque (`src/lib.rs`) expose trois modules indépendants de la
 CLI :
 
 - `audio::PcmAudio`, qui lit et écrit des fichiers WAV PCM entiers en mémoire ;
 - `dsp`, qui fournit une DCT-II/III orthonormée et une transformée par blocs
-  avec fenêtrage et recouvrement.
+  avec fenêtrage et recouvrement ;
+- `steganography`, qui définit le payload de test non chiffré, la conversion
+  octets/bits et le calcul de capacité.
 
-La stéganographie, la cryptographie et l'analyse ne sont pas encore reliées à
-la CLI. Aucun payload n'est encore inséré ou extrait.
+La cryptographie et l'analyse ne sont pas encore reliées à la CLI. Aucun
+payload n'est encore inséré dans un signal audio ni extrait.
 
 ## Audio
 
@@ -40,6 +42,24 @@ saut entre 1 et la taille de bloc, taille paire pour le recouvrement sinus à
 50 %. `DctSpectrum` conserve la taille de bloc, le saut, la fenêtre et le nombre
 d'échantillons d'origine, ce qui permet à la synthèse de vérifier la cohérence
 et de restituer exactement la longueur d'entrée.
+
+## Stéganographie
+
+Le module `steganography` prépare et transporte le payload :
+
+- `steganography::payload` : format de test versionné, en-tête, longueur,
+  CRC-32, encodage et décodage complets ;
+- `steganography::bits` : conversion octets/bits en ordre MSB-first ;
+- `steganography::capacity` : capacité brute, surcharge du format et capacité
+  nette en octets ;
+- `steganography::embedding` : insertion et extraction QIM dans les
+  coefficients AC d'une DCT par blocs rectangulaires de 64 échantillons, avec
+  le pas `Q = 16`. L'extraction suppose le même alignement et la même
+  configuration.
+
+Le format et les règles de validation sont documentés dans `docs/FORMAT.md`.
+Le CRC-32 n'est pas une authentification cryptographique ; voir
+`docs/SECURITY.md`.
 
 ## Cible progressive
 
