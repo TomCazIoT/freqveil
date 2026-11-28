@@ -4,12 +4,18 @@
 //! encrypt and authenticate the payload. The Argon2 parameters, salt and
 //! nonce are stored in the container header and are included as associated
 //! data, so modifying them causes decryption to fail.
+//!
+//! The derived key is held in a [`Zeroizing`] buffer and the AES and Argon2
+//! internal states are wiped on drop (crate feature `zeroize`). Plaintexts
+//! returned to the caller are not wiped here: callers that hold secrets should
+//! wrap them in [`Zeroizing`] themselves.
 
 use aes_gcm::aead::{Aead, KeyInit, Payload};
 use aes_gcm::Aes256Gcm;
 use argon2::{Algorithm, Argon2, Params, Version};
 use getrandom::fill;
 use thiserror::Error;
+use zeroize::Zeroizing;
 
 /// Magic bytes identifying the encrypted container.
 pub const MAGIC: [u8; 4] = *b"FVCR";
@@ -122,15 +128,15 @@ fn derive_key(
     password: &[u8],
     salt: &[u8; SALT_LEN],
     params: CryptoParams,
-) -> Result<[u8; 32], CryptoError> {
+) -> Result<Zeroizing<[u8; 32]>, CryptoError> {
     params.validate()?;
     let argon_params = Params::new(params.m_cost, params.t_cost, params.p_cost, Some(32))
         .map_err(CryptoError::InvalidParams)?;
     let argon = Argon2::new(Algorithm::Argon2id, Version::V0x13, argon_params);
 
-    let mut key = [0u8; 32];
+    let mut key = Zeroizing::new([0u8; 32]);
     argon
-        .hash_password_into(password, salt, &mut key)
+        .hash_password_into(password, salt, key.as_mut())
         .map_err(CryptoError::KeyDerivation)?;
     Ok(key)
 }
@@ -156,10 +162,10 @@ fn build_header(
     header
 }
 
-fn key_from_bytes(bytes: &[u8; 32]) -> aes_gcm::Key<Aes256Gcm> {
-    let mut key = aes_gcm::Key::<Aes256Gcm>::default();
-    key.copy_from_slice(bytes);
-    key
+/// Builds the cipher directly from the key bytes, so that no extra copy of
+/// the key outlives this call (the cipher wipes its key schedule on drop).
+fn cipher_from_key(key: &[u8; 32]) -> Result<Aes256Gcm, CryptoError> {
+    Aes256Gcm::new_from_slice(key).map_err(|_| CryptoError::Cipher)
 }
 
 fn nonce_from_bytes(bytes: &[u8; 12]) -> aes_gcm::Nonce<aes_gcm::aead::consts::U12> {
@@ -192,9 +198,8 @@ pub fn encrypt_with_params(
         .ok_or(CryptoError::SizeOverflow)?;
     let header = build_header(params, &salt, &nonce_bytes, ciphertext_len as u64);
 
-    let key_bytes = derive_key(password, &salt, params)?;
-    let key = key_from_bytes(&key_bytes);
-    let cipher = Aes256Gcm::new(&key);
+    let key = derive_key(password, &salt, params)?;
+    let cipher = cipher_from_key(&key)?;
     let nonce = nonce_from_bytes(&nonce_bytes);
 
     let payload = Payload {
@@ -274,9 +279,8 @@ pub fn decrypt(container: &[u8], password: &[u8]) -> Result<Vec<u8>, CryptoError
         });
     }
 
-    let key_bytes = derive_key(password, &salt, params)?;
-    let key = key_from_bytes(&key_bytes);
-    let cipher = Aes256Gcm::new(&key);
+    let key = derive_key(password, &salt, params)?;
+    let cipher = cipher_from_key(&key)?;
     let nonce = nonce_from_bytes(&nonce_bytes);
 
     let plaintext = cipher
@@ -327,8 +331,7 @@ mod tests {
             0x76, 0xf0,
         ];
 
-        let key = key_from_bytes(&key_bytes);
-        let cipher = Aes256Gcm::new(&key);
+        let cipher = cipher_from_key(&key_bytes).expect("32-byte key");
         let nonce = nonce_from_bytes(&nonce_bytes);
 
         let ciphertext = cipher

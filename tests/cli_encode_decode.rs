@@ -2,16 +2,8 @@ use std::fs;
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use hound::{SampleFormat, WavSpec, WavWriter};
-
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
-
-fn temp_path(name: &str) -> PathBuf {
-    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    std::env::temp_dir().join(format!("freqveil-cli-{}-{id}-{name}", std::process::id()))
-}
 
 fn write_test_wav(path: &PathBuf) {
     let spec = WavSpec {
@@ -49,9 +41,10 @@ fn run_with_password(command: &mut Command, password: &str) -> std::process::Out
 
 #[test]
 fn encode_and_decode_round_trip_a_message() {
-    let input = temp_path("input.wav");
-    let secret = temp_path("secret.wav");
-    let output = temp_path("output.txt");
+    let dir = tempfile::tempdir().expect("temp dir should be created");
+    let input = dir.path().join("input.wav");
+    let secret = dir.path().join("secret.wav");
+    let output = dir.path().join("output.txt");
     write_test_wav(&input);
 
     let mut encode = Command::new(env!("CARGO_BIN_EXE_freqveil"));
@@ -80,18 +73,15 @@ fn encode_and_decode_round_trip_a_message() {
     let decode_output = run_with_password(&mut decode, "pass123");
     assert!(decode_output.status.success(), "{:?}", decode_output);
     assert_eq!(fs::read_to_string(&output).unwrap(), "hello freqveil");
-
-    let _ = fs::remove_file(input);
-    let _ = fs::remove_file(secret);
-    let _ = fs::remove_file(output);
 }
 
 #[test]
 fn encode_and_decode_round_trip_a_binary_file() {
-    let input = temp_path("input.wav");
-    let secret = temp_path("secret.wav");
-    let payload = temp_path("payload.bin");
-    let output = temp_path("decoded.bin");
+    let dir = tempfile::tempdir().expect("temp dir should be created");
+    let input = dir.path().join("input.wav");
+    let secret = dir.path().join("secret.wav");
+    let payload = dir.path().join("payload.bin");
+    let output = dir.path().join("decoded.bin");
     write_test_wav(&input);
     fs::write(&payload, [0u8, 1, 2, 255, 0, 7, 9]).unwrap();
 
@@ -121,18 +111,14 @@ fn encode_and_decode_round_trip_a_binary_file() {
     let decode_output = run_with_password(&mut decode, "pass123");
     assert!(decode_output.status.success(), "{:?}", decode_output);
     assert_eq!(fs::read(&output).unwrap(), fs::read(&payload).unwrap());
-
-    let _ = fs::remove_file(input);
-    let _ = fs::remove_file(secret);
-    let _ = fs::remove_file(payload);
-    let _ = fs::remove_file(output);
 }
 
 #[test]
 fn wrong_password_does_not_create_output() {
-    let input = temp_path("input.wav");
-    let secret = temp_path("secret.wav");
-    let output = temp_path("output.txt");
+    let dir = tempfile::tempdir().expect("temp dir should be created");
+    let input = dir.path().join("input.wav");
+    let secret = dir.path().join("secret.wav");
+    let output = dir.path().join("output.txt");
     write_test_wav(&input);
 
     let mut encode = Command::new(env!("CARGO_BIN_EXE_freqveil"));
@@ -161,16 +147,13 @@ fn wrong_password_does_not_create_output() {
     let decode_output = run_with_password(&mut decode, "wrong");
     assert!(!decode_output.status.success(), "{:?}", decode_output);
     assert!(!output.exists());
-
-    let _ = fs::remove_file(input);
-    let _ = fs::remove_file(secret);
-    let _ = fs::remove_file(output);
 }
 
 #[test]
 fn insufficient_capacity_fails_before_writing_output() {
-    let input = temp_path("input.wav");
-    let secret = temp_path("secret.wav");
+    let dir = tempfile::tempdir().expect("temp dir should be created");
+    let input = dir.path().join("input.wav");
+    let secret = dir.path().join("secret.wav");
     // A single sample cannot hold any payload.
     let spec = WavSpec {
         channels: 1,
@@ -198,15 +181,13 @@ fn insufficient_capacity_fails_before_writing_output() {
     let encode_output = run_with_password(&mut encode, "pass");
     assert!(!encode_output.status.success(), "{:?}", encode_output);
     assert!(!secret.exists());
-
-    let _ = fs::remove_file(input);
-    let _ = fs::remove_file(secret);
 }
 
 #[test]
 fn overwrite_requires_force() {
-    let input = temp_path("input.wav");
-    let secret = temp_path("secret.wav");
+    let dir = tempfile::tempdir().expect("temp dir should be created");
+    let input = dir.path().join("input.wav");
+    let secret = dir.path().join("secret.wav");
     write_test_wav(&input);
     fs::write(&secret, b"existing").unwrap();
 
@@ -239,7 +220,4 @@ fn overwrite_requires_force() {
     ]);
     let encode_output = run_with_password(&mut encode, "pass");
     assert!(encode_output.status.success(), "{:?}", encode_output);
-
-    let _ = fs::remove_file(input);
-    let _ = fs::remove_file(secret);
 }

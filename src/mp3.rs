@@ -1,25 +1,22 @@
+//! MP3 round trip used by the robustness laboratory (crate feature `mp3`).
+
 use rusty_mp3::{DecodedAudio, Error as Mp3Error, Mp3Decoder, Mp3Encoder, Mp3EncoderConfig};
 
-use crate::audio::PcmAudio;
+use thiserror::Error;
 
-#[derive(Debug)]
+use crate::audio::{AudioError, PcmAudio};
+
+#[derive(Debug, Error)]
 pub enum Mp3CodecError {
+    #[error("MP3 encoding failed: {0}")]
     Encode(String),
+    #[error("MP3 decoding failed: {0}")]
     Decode(String),
+    #[error("MP3 decoding produced no samples")]
     Empty,
+    #[error("MP3 decoded audio is not valid PCM: {0}")]
+    Pcm(#[from] AudioError),
 }
-
-impl std::fmt::Display for Mp3CodecError {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Encode(message) => write!(formatter, "MP3 encoding failed: {message}"),
-            Self::Decode(message) => write!(formatter, "MP3 decoding failed: {message}"),
-            Self::Empty => write!(formatter, "MP3 decoding produced no samples"),
-        }
-    }
-}
-
-impl std::error::Error for Mp3CodecError {}
 
 /// Encodes interleaved f32 samples in `[-1, 1]` as MP3.
 pub fn encode_mp3(
@@ -108,8 +105,12 @@ pub fn mp3_roundtrip(audio: &PcmAudio, bitrate_kbps: u32) -> Result<PcmAudio, Mp
         converted.push(f64::from(*sample) * scale);
     }
 
-    PcmAudio::from_f64_samples(decoded_channels, decoded_rate, bits, &converted)
-        .map_err(|error| Mp3CodecError::Decode(error.to_string()))
+    Ok(PcmAudio::from_f64_samples(
+        decoded_channels,
+        decoded_rate,
+        bits,
+        &converted,
+    )?)
 }
 
 #[cfg(test)]

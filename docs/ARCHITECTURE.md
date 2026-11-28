@@ -12,9 +12,11 @@ expose huit modules indépendants de la CLI :
 - `steganography`, qui définit le payload de test non chiffré, la conversion
   octets/bits, le calcul de capacité et l'insertion/extraction QIM ;
 - `crypto`, qui fournit un conteneur chiffré Argon2id/AES-256-GCM ;
-- `mp3`, qui encode et décode le MP3 via `rusty_mp3` ;
+- `mp3`, qui encode et décode le MP3 via `rusty_mp3`, compilé seulement avec
+  la feature Cargo `mp3` (désactivée par défaut) ;
 - `robustness`, qui applique des transformations audio et mesure le taux
-  d'erreur binaire pour une méthode donnée ;
+  d'erreur binaire pour une méthode donnée (transformation MP3 avec la
+  feature `mp3`) ;
 - `analysis`, qui compare deux signaux PCM ;
 - `pipeline`, qui assemble chiffrement, cadre v2, répartition par canal,
   insertion QIM et vérification. `encode`, `decode` et `analyze` l'utilisent,
@@ -28,8 +30,13 @@ accessible par l'exemple `robustness`. Aucun profil n'est défini.
 Le binaire contient aussi `src/output.rs`, qui gère l'écriture sûre des
 sorties : fichier temporaire, mise en place atomique, refus de `input == output`
 et droits `0600` pour les données extraites. `src/cli.rs` ne contient plus que
-l'analyse des arguments, la saisie du mot de passe et la présentation des
-résultats.
+l'analyse des arguments, la saisie du mot de passe (avec confirmation à
+l'encodage), la lecture bornée de l'entrée standard et la présentation des
+résultats. Les secrets y sont tenus dans des tampons `zeroize::Zeroizing`.
+
+Chaque module définit ses erreurs avec `thiserror` (`AudioError`,
+`CryptoError`, `PipelineError`, `AnalysisError`, `Mp3CodecError`,
+`TransformError`...). Le code `unsafe` est interdit dans tout le crate.
 
 ## Audio
 

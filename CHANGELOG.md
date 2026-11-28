@@ -4,6 +4,39 @@ Les changements notables du projet sont consignés ici.
 
 ## [Non publié]
 
+### Durcissement (lot D de l'audit)
+
+- Effacement mémoire avec `zeroize` : mot de passe, clé dérivée et données de
+  la CLI dans des tampons `Zeroizing` ; features `zeroize` d'`aes-gcm` et
+  `argon2` activées. La clé n'est plus recopiée dans un `Key` intermédiaire.
+  Limites dans `docs/SECURITY.md`.
+- `encode --password-prompt` demande une confirmation et s'arrête sans rien
+  écrire si les deux saisies diffèrent.
+- Nouvelle option `encode --message-stdin` : données lues sur l'entrée standard,
+  octet pour octet, bornées par la capacité (refus, jamais de troncature).
+  Exige `--password-prompt`. L'aide de `--message` signale sa visibilité dans
+  `ps`.
+- Une source de données manquante ou multiple est maintenant refusée par `clap`
+  (code de sortie 2, au lieu de 1).
+- Les drapeaux de mot de passe sont vérifiés avant la lecture du WAV.
+- `--password-stdin` : sémantique inchangée (sauts de ligne `\n` puis `\r`
+  finaux retirés), désormais testée.
+- `thiserror` pour `AnalysisError`, `Mp3CodecError` et la nouvelle
+  `TransformError` (robustesse), qui remplace les erreurs `String`.
+- Code `unsafe` interdit dans tout le crate (`[lints.rust] unsafe_code =
+  "forbid"`).
+- Feature Cargo `mp3` optionnelle (désactivée par défaut) : `freqveil::mp3`,
+  `Transform::Mp3` et `rusty_mp3` ne sont compilés qu'à la demande.
+- `rust-version = "1.89"` : minimum mesuré, imposé par `aes` 0.9.4 (le code
+  seul demande 1.88).
+- CI : Clippy avec et sans features, tests `--all-features`, tests de
+  documentation, job MSRV 1.89, `cargo audit`, cache `Swatinem/rust-cache`.
+- Tests : répertoires `tempfile` au lieu de `temp_dir()` avec nettoyage manuel ;
+  tests par propriétés `proptest` (`tests/properties.rs`) ; tests CLI des
+  sources de données (`tests/cli_input.rs`) ; tests unitaires de la CLI.
+- Dépendances ajoutées : `zeroize` ; en développement `tempfile` et `proptest`
+  (sans les features `fork` et `timeout`).
+
 ### Performance (lot C de l'audit)
 
 - `encode` ne transforme plus que les blocs qui portent le payload ; les autres

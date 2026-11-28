@@ -2,19 +2,8 @@ use std::fs;
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use hound::{SampleFormat, WavSpec, WavWriter};
-
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
-
-fn temp_path(name: &str) -> PathBuf {
-    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    std::env::temp_dir().join(format!(
-        "freqveil-regression-{}-{id}-{name}",
-        std::process::id()
-    ))
-}
 
 fn write_test_wav(path: &PathBuf) {
     let spec = WavSpec {
@@ -52,9 +41,10 @@ fn run_with_password(command: &mut Command, password: &str) -> std::process::Out
 
 #[test]
 fn version_1_round_trips_a_known_message() {
-    let input = temp_path("input.wav");
-    let secret = temp_path("secret.wav");
-    let output = temp_path("output.txt");
+    let dir = tempfile::tempdir().expect("temp dir should be created");
+    let input = dir.path().join("input.wav");
+    let secret = dir.path().join("secret.wav");
+    let output = dir.path().join("output.txt");
     write_test_wav(&input);
 
     let mut encode = Command::new(env!("CARGO_BIN_EXE_freqveil"));
@@ -86,15 +76,12 @@ fn version_1_round_trips_a_known_message() {
         fs::read_to_string(&output).unwrap(),
         "freqveil 1.0 regression"
     );
-
-    let _ = fs::remove_file(input);
-    let _ = fs::remove_file(secret);
-    let _ = fs::remove_file(output);
 }
 
 #[test]
 fn analyze_reports_stable_capacity_for_a_known_input() {
-    let input = temp_path("input.wav");
+    let dir = tempfile::tempdir().expect("temp dir should be created");
+    let input = dir.path().join("input.wav");
     write_test_wav(&input);
 
     let mut analyze = Command::new(env!("CARGO_BIN_EXE_freqveil"));
@@ -103,6 +90,4 @@ fn analyze_reports_stable_capacity_for_a_known_input() {
     assert!(output.status.success(), "{:?}", output);
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("net user data: 916 bytes"), "{}", stdout);
-
-    let _ = fs::remove_file(input);
 }

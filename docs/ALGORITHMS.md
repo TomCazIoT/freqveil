@@ -197,10 +197,11 @@ qualité perçue.
 
 ## MP3
 
-Le module `freqveil::mp3` utilise `rusty_mp3` 1.2.2 pour encoder et décoder
-le MP3 (MPEG-1/2/2.5 Layer III). L'encodage convertit les échantillons PCM
-entiers en `f32` dans `[-1, 1]`, encode en CBR, puis le décodage restitue
-des échantillons `f32`. La conversion retourne du PCM entier.
+Le module `freqveil::mp3` (feature Cargo `mp3`, désactivée par défaut) utilise
+`rusty_mp3` 1.2.2 pour encoder et décoder le MP3 (MPEG-1/2/2.5 Layer III).
+L'encodage convertit les échantillons PCM entiers en `f32` dans `[-1, 1]`,
+encode en CBR, puis le décodage restitue des échantillons `f32`. La conversion
+retourne du PCM entier.
 
 La compression MP3 modifie le signal et la longueur (délai et bourrage de
 l'encodeur). La méthode n'est pas bit-exacte et n'est pas robuste avec les
@@ -208,7 +209,8 @@ paramètres actuels : le BER mesuré est d'environ 0,40 pour 128 et 64 kbps.
 
 ## Robustesse mesurée
 
-Mesures obtenues avec `cargo run --release --example robustness` sur un signal
+Mesures obtenues avec `cargo run --release --example robustness --features mp3`
+(les lignes MP3 n'apparaissent qu'avec cette feature) sur un signal
 synthétique mono 16 bits de 8192 échantillons, DCT rectangulaire `N = 64`,
 `Q = 16`. L'exemple utilise l'API v1 (`steganography::embed`), identique au
 format v2 pour du mono 16 bits, sans le conteneur chiffré :

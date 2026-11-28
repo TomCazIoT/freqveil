@@ -15,7 +15,8 @@ fn main() {
         .expect("valid payload");
     let config = BlockDctConfig::rectangular(64).expect("valid config");
 
-    let transforms = vec![
+    #[allow(unused_mut)] // only mutated when the `mp3` feature is enabled
+    let mut transforms = vec![
         Transform::Volume(0.5),
         Transform::Volume(2.0),
         Transform::AddNoise {
@@ -36,9 +37,13 @@ fn main() {
         Transform::ResampleNearest(0.5),
         Transform::ResampleNearest(2.0),
         Transform::ToMono,
+    ];
+    // MP3 transforms need `cargo run --example robustness --features mp3`.
+    #[cfg(feature = "mp3")]
+    transforms.extend([
         Transform::Mp3 { bitrate_kbps: 128 },
         Transform::Mp3 { bitrate_kbps: 64 },
-    ];
+    ]);
 
     let results = measure_dct(&audio, &payload, config, QUANTIZATION_STEP, &transforms);
     println!(

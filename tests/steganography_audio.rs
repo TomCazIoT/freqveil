@@ -1,25 +1,17 @@
-use std::fs;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use freqveil::audio::PcmAudio;
 use freqveil::dsp::BlockDctConfig;
 use freqveil::steganography::{embed, extract, PayloadAlgorithm, TestPayload};
 
-static NEXT_FILE_ID: AtomicU64 = AtomicU64::new(0);
-
-struct TempWav(PathBuf);
+/// WAV path inside a temporary directory removed on drop, even on panic.
+// The directory field is never read: it only keeps the directory alive.
+struct TempWav(PathBuf, #[allow(dead_code)] tempfile::TempDir);
 
 impl TempWav {
     fn new() -> Self {
-        let id = NEXT_FILE_ID.fetch_add(1, Ordering::Relaxed);
-        Self(std::env::temp_dir().join(format!("freqveil-stego-{}-{id}.wav", std::process::id())))
-    }
-}
-
-impl Drop for TempWav {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.0);
+        let dir = tempfile::tempdir().expect("temp dir should be created");
+        Self(dir.path().join("audio.wav"), dir)
     }
 }
 

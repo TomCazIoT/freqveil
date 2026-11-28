@@ -1,5 +1,8 @@
-use crate::audio::PcmAudio;
+use thiserror::Error;
+
+use crate::audio::{AudioError, PcmAudio};
 use crate::dsp::BlockDctConfig;
+#[cfg(feature = "mp3")]
 use crate::mp3;
 use crate::steganography::bytes_to_bits;
 use crate::steganography::{embed, extract, extract_bits, TestPayload};
@@ -7,14 +10,44 @@ use crate::steganography::{embed, extract, extract_bits, TestPayload};
 #[derive(Clone, Debug)]
 pub enum Transform {
     Volume(f64),
-    AddNoise { amplitude: f64, seed: u64 },
+    AddNoise {
+        amplitude: f64,
+        seed: u64,
+    },
     QuantizeBits(u8),
     Truncate(usize),
-    Crop { start: usize, end: usize },
+    Crop {
+        start: usize,
+        end: usize,
+    },
     ResampleNearest(f64),
     ToMono,
     ToStereo,
-    Mp3 { bitrate_kbps: u32 },
+    /// MP3 encode/decode round trip (crate feature `mp3`).
+    #[cfg(feature = "mp3")]
+    Mp3 {
+        bitrate_kbps: u32,
+    },
+}
+
+/// Error raised when a transform cannot be applied.
+#[derive(Debug, Error)]
+pub enum TransformError {
+    #[error("invalid quantization depth {0}: expected 1 to 32 bits")]
+    InvalidDepth(u8),
+    #[error("empty crop range")]
+    EmptyCrop,
+    #[error("invalid resampling factor {0}")]
+    InvalidResampleFactor(f64),
+    #[error("resampling produces an invalid sample rate")]
+    InvalidSampleRate,
+    #[error("unsupported channel count {0}")]
+    UnsupportedChannels(u16),
+    #[error("transformed audio is not valid PCM: {0}")]
+    Audio(#[from] AudioError),
+    #[cfg(feature = "mp3")]
+    #[error(transparent)]
+    Mp3(#[from] mp3::Mp3CodecError),
 }
 
 #[derive(Clone, Debug)]
@@ -29,7 +62,10 @@ pub struct RobustnessResult {
     pub error: Option<String>,
 }
 
-pub fn apply_transform(transform: &Transform, audio: &PcmAudio) -> Result<PcmAudio, String> {
+pub fn apply_transform(
+    transform: &Transform,
+    audio: &PcmAudio,
+) -> Result<PcmAudio, TransformError> {
     let channels = audio.channels();
     let sample_rate = audio.sample_rate();
     let bits = audio.bits_per_sample();
@@ -52,7 +88,7 @@ pub fn apply_transform(transform: &Transform, audio: &PcmAudio) -> Result<PcmAud
         }
         Transform::QuantizeBits(depth) => {
             if *depth == 0 || *depth > 32 {
-                return Err("invalid quantization depth".to_string());
+                return Err(TransformError::InvalidDepth(*depth));
             }
             let levels = (1_i64 << depth) as f64;
             let scale = ((1_i64 << (bits - 1)) as f64) / (levels / 2.0);
@@ -74,7 +110,7 @@ pub fn apply_transform(transform: &Transform, audio: &PcmAudio) -> Result<PcmAud
             let end = (end / channels) * channels;
             let end = end.min(samples.len());
             if start >= end {
-                return Err("empty crop range".to_string());
+                return Err(TransformError::EmptyCrop);
             }
             (
                 samples[start..end].to_vec(),
@@ -85,11 +121,11 @@ pub fn apply_transform(transform: &Transform, audio: &PcmAudio) -> Result<PcmAud
         }
         Transform::ResampleNearest(factor) => {
             if *factor <= 0.0 {
-                return Err("invalid resampling factor".to_string());
+                return Err(TransformError::InvalidResampleFactor(*factor));
             }
             let new_rate = (sample_rate as f64 * factor).round() as u32;
             if new_rate == 0 {
-                return Err("invalid output sample rate".to_string());
+                return Err(TransformError::InvalidSampleRate);
             }
             let new_frames = (samples.len() as f64 / channels as f64 * factor).round() as usize;
             let mut out = Vec::with_capacity(new_frames * usize::from(channels));
@@ -117,11 +153,12 @@ pub fn apply_transform(transform: &Transform, audio: &PcmAudio) -> Result<PcmAud
                 }
                 (out, 1, sample_rate, bits)
             } else {
-                return Err("unsupported channel count".to_string());
+                return Err(TransformError::UnsupportedChannels(channels));
             }
         }
+        #[cfg(feature = "mp3")]
         Transform::Mp3 { bitrate_kbps } => {
-            return mp3::mp3_roundtrip(audio, *bitrate_kbps).map_err(|error| error.to_string());
+            return Ok(mp3::mp3_roundtrip(audio, *bitrate_kbps)?);
         }
         Transform::ToStereo => {
             if channels == 2 {
@@ -134,13 +171,17 @@ pub fn apply_transform(transform: &Transform, audio: &PcmAudio) -> Result<PcmAud
                 }
                 (out, 2, sample_rate, bits)
             } else {
-                return Err("unsupported channel count".to_string());
+                return Err(TransformError::UnsupportedChannels(channels));
             }
         }
     };
 
-    PcmAudio::from_f64_samples(out_channels, out_rate, out_bits, &output_samples)
-        .map_err(|error| error.to_string())
+    Ok(PcmAudio::from_f64_samples(
+        out_channels,
+        out_rate,
+        out_bits,
+        &output_samples,
+    )?)
 }
 
 pub fn measure_dct(
@@ -210,7 +251,7 @@ pub fn measure_dct(
                         bit_errors: 0,
                         ber: 1.0,
                         payload_recovered: false,
-                        error: Some(error),
+                        error: Some(error.to_string()),
                     };
                 }
             };

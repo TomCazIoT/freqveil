@@ -6,32 +6,19 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use hound::{SampleFormat, WavReader, WavSpec, WavWriter};
 
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
-
-/// Unique temporary directory removed on drop, even if the test panics.
-struct TempDir(PathBuf);
+/// Temporary directory removed on drop, even if the test panics.
+struct TempDir(tempfile::TempDir);
 
 impl TempDir {
     fn new() -> Self {
-        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-        let path =
-            std::env::temp_dir().join(format!("freqveil-safety-{}-{id}", std::process::id()));
-        fs::create_dir_all(&path).expect("temp dir should be created");
-        Self(path)
+        Self(tempfile::tempdir().expect("temp dir should be created"))
     }
 
     fn path(&self, name: &str) -> PathBuf {
-        self.0.join(name)
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
+        self.0.path().join(name)
     }
 }
 

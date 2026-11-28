@@ -1,20 +1,8 @@
-use std::fs;
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use hound::{SampleFormat, WavSpec, WavWriter};
-
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
-
-fn temp_path(name: &str) -> PathBuf {
-    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    std::env::temp_dir().join(format!(
-        "freqveil-analyze-{}-{id}-{name}",
-        std::process::id()
-    ))
-}
 
 fn write_test_wav(path: &PathBuf, samples: usize) {
     let spec = WavSpec {
@@ -52,8 +40,9 @@ fn run_with_password(command: &mut Command, password: &str) -> std::process::Out
 
 #[test]
 fn analyze_reports_capacity_and_encode_respects_it() {
-    let input = temp_path("input.wav");
-    let secret = temp_path("secret.wav");
+    let dir = tempfile::tempdir().expect("temp dir should be created");
+    let input = dir.path().join("input.wav");
+    let secret = dir.path().join("secret.wav");
     write_test_wav(&input, 4096);
 
     let mut analyze = Command::new(env!("CARGO_BIN_EXE_freqveil"));
@@ -80,7 +69,7 @@ fn analyze_reports_capacity_and_encode_respects_it() {
     assert!(secret.exists());
 
     let too_long = "a".repeat(413);
-    let overflow_output = temp_path("overflow.wav");
+    let overflow_output = dir.path().join("overflow.wav");
     let mut encode = Command::new(env!("CARGO_BIN_EXE_freqveil"));
     encode.args([
         "encode",
@@ -95,8 +84,4 @@ fn analyze_reports_capacity_and_encode_respects_it() {
     let encode_output = run_with_password(&mut encode, "pass");
     assert!(!encode_output.status.success(), "{:?}", encode_output);
     assert!(!overflow_output.exists());
-
-    let _ = fs::remove_file(input);
-    let _ = fs::remove_file(secret);
-    let _ = fs::remove_file(overflow_output);
 }

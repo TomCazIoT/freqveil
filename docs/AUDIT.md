@@ -16,7 +16,19 @@
 >   sur des préfixes (§3.4). Mesures dans `docs/ALGORITHMS.md`. La lecture WAV
 >   (`hound`) est désormais le poste dominant. La méthode FFT, accessible
 >   seulement par l'API, traite encore tout le signal.
-> - Restent ouverts : P1-3 (module de robustesse) et les lots D et E.
+> - **Lot D** appliqué : `zeroize` (mot de passe, clé, données de la CLI,
+>   features `zeroize` d'`aes-gcm`/`argon2`), confirmation du mot de passe à
+>   l'encodage, `--message-stdin` borné par la capacité, `thiserror` partout
+>   (`TransformError` remplace les `String`), `unsafe_code = "forbid"`, feature
+>   `mp3` optionnelle, CI (doctests, Clippy sans features, MSRV, `cargo audit`,
+>   cache), `tempfile` et `proptest`. MSRV mesurée : **1.89** et non 1.88
+>   (`aes` 0.9.4 l'impose). Tests : `tests/properties.rs`,
+>   `tests/cli_input.rs`, tests unitaires de `src/cli.rs`. `cargo audit`
+>   (2026-11-28, 1571 avis RustSec) : aucune vulnérabilité sur 81 crates.
+> - Non traités dans le lot D : `#![warn(missing_docs)]`, codes de sortie
+>   distincts, politique de versions (`clap`, `thiserror` non figés), version
+>   de toolchain figée, `cargo deny`, cible `cargo-fuzz`.
+> - Restent ouverts : P1-3 (module de robustesse) et le lot E.
 
 ## Contexte
 

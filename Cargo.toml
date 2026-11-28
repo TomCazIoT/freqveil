@@ -2,13 +2,22 @@
 name = "freqveil"
 version = "1.0.0"
 edition = "2021"
+# Measured minimum: `aes` 0.9 needs 1.89 (the code itself needs 1.88 for
+# `as_chunks`). Checked by the `msrv` CI job.
+rust-version = "1.89"
 description = "A command-line laboratory for audio steganography experiments"
 license = "MIT"
 readme = "README.md"
 
+[features]
+default = []
+# MP3 round trip for the robustness laboratory only. The CLI never reads or
+# writes MP3, so this decoder/encoder is left out of the default build.
+mp3 = ["dep:rusty_mp3"]
+
 [dependencies]
-aes-gcm = "=0.11.1"
-argon2 = "=0.6.0"
+aes-gcm = { version = "=0.11.1", features = ["zeroize"] }
+argon2 = { version = "=0.6.0", features = ["zeroize"] }
 clap = { version = "4.5", features = ["derive"] }
 crc32fast = "=1.5.6"
 getrandom = "=0.4.3"
@@ -16,5 +25,13 @@ hound = "=3.5.1"
 rpassword = "=7.5.5"
 rustdct = "=0.7.1"
 rustfft = "=6.4.1"
-rusty_mp3 = "=1.2.2"
+rusty_mp3 = { version = "=1.2.2", optional = true }
 thiserror = "2.0"
+zeroize = "1.8"
+
+[dev-dependencies]
+proptest = { version = "1.5", default-features = false, features = ["std"] }
+tempfile = "3.10"
+
+[lints.rust]
+unsafe_code = "forbid"

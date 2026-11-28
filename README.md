@@ -38,6 +38,23 @@ cargo run -- encode \
   --password-prompt
 ```
 
+Pour lire les données sur l'entrée standard, octet pour octet (un saut de ligne
+final est conservé, d'où `printf` plutôt que `echo`) :
+
+```sh
+printf 'Rendez-vous à 22h' | cargo run -- encode \
+  --input musique.wav \
+  --output secret.wav \
+  --message-stdin \
+  --password-prompt
+```
+
+`--message-stdin` exige `--password-prompt` (l'entrée standard porte déjà les
+données) et refuse un contenu plus grand que la capacité au lieu de le tronquer.
+`--message` reste disponible, mais son texte est visible par les autres
+utilisateurs locaux (`ps`) et conservé dans l'historique du shell : préférer
+`--message-stdin` ou `--file` pour un secret.
+
 Décodage :
 
 ```sh
@@ -62,7 +79,11 @@ cargo run -- compare \
 ```
 
 Le mot de passe est saisi masqué ou lu depuis l'entrée standard avec
-`--password-stdin`. Il n'est jamais passé en argument de commande. Les sorties
+`--password-stdin` (sauts de ligne finaux retirés). Il n'est jamais passé en
+argument de commande. À l'encodage, `--password-prompt` demande le mot de passe
+deux fois et s'arrête sans rien écrire si les saisies diffèrent. Le mot de passe,
+la clé dérivée et les données lues sont effacés de la mémoire après usage
+(`zeroize`), dans les limites décrites dans `docs/SECURITY.md`. Les sorties
 existantes ne sont pas écrasées sans `--force`. L'écriture passe par un
 fichier temporaire mis en place seulement en cas de succès : un échec ne détruit
 jamais un fichier existant. Une sortie identique à l'entrée est refusée. Avant
@@ -109,7 +130,9 @@ même configuration que l'insertion. Voir `docs/FORMAT.md` et
 `docs/ALGORITHMS.md`.
 
 L'API Rust `freqveil::mp3` encode et décode le MP3 via `rusty_mp3` pour les
-études de robustesse. Voir `docs/ALGORITHMS.md`.
+études de robustesse. Elle n'est compilée qu'avec la feature Cargo `mp3`,
+désactivée par défaut : la CLI ne lit ni n'écrit de MP3. Voir
+`docs/ALGORITHMS.md`.
 
 Pour mesurer les performances du pipeline (signal stéréo de 5 minutes en
 mémoire) :
@@ -121,7 +144,8 @@ cargo run --release --example pipeline_bench
 Pour mesurer la robustesse synthétique :
 
 ```sh
-cargo run --release --example robustness
+cargo run --release --example robustness                  # sans MP3
+cargo run --release --example robustness --features mp3   # avec MP3
 ```
 
 L'API Rust `freqveil::crypto` fournit un conteneur chiffré Argon2id/AES-256-GCM
@@ -132,6 +156,9 @@ tests. Voir `docs/SECURITY.md` et `docs/FORMAT.md`. Les commandes `encode` et
 `docs/FORMAT.md`).
 
 ## Installation
+
+Rust 1.89 ou plus récent est requis (`rust-version` dans `Cargo.toml`, vérifié
+par la CI).
 
 ```sh
 cargo build --release
@@ -162,8 +189,11 @@ freqveil --version
 ```sh
 cargo fmt --all -- --check
 cargo clippy --all-targets --all-features -- -D warnings
-cargo test --all-targets
+cargo clippy --all-targets -- -D warnings
+cargo test --all-targets --all-features
+cargo test --doc --all-features
 cargo build --release
+cargo audit
 ```
 
 Ces contrôles sont également exécutés par GitHub Actions lors des push et

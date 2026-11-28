@@ -3,7 +3,8 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process;
 
-use clap::{Parser, Subcommand};
+use clap::{ArgGroup, Parser, Subcommand};
+use zeroize::Zeroizing;
 
 use freqveil::analysis::compare_audio;
 use freqveil::audio::PcmAudio;
@@ -28,19 +29,36 @@ struct Cli {
 #[derive(Debug, Subcommand)]
 enum Commands {
     /// Hide a message or file in a WAV file.
+    #[command(group(
+        ArgGroup::new("data")
+            .required(true)
+            .args(["message", "file", "message_stdin"])
+    ))]
     Encode {
+        /// WAV PCM file to hide the data in.
         #[arg(short, long)]
         input: PathBuf,
+        /// Stego WAV file to create.
         #[arg(short, long)]
         output: PathBuf,
-        #[arg(long, conflicts_with = "file")]
+        /// Text to hide. Visible to other local users (`ps`) and kept in the
+        /// shell history: prefer --message-stdin or --file for secrets.
+        #[arg(long)]
         message: Option<String>,
-        #[arg(long, conflicts_with = "message")]
+        /// File whose bytes are hidden.
+        #[arg(long)]
         file: Option<PathBuf>,
+        /// Read the data to hide from standard input, byte for byte (a
+        /// trailing newline is kept). Requires --password-prompt.
+        #[arg(long, conflicts_with = "password_stdin")]
+        message_stdin: bool,
+        /// Ask for the password on the terminal, twice for confirmation.
         #[arg(long)]
         password_prompt: bool,
+        /// Read the password from standard input (trailing newlines are removed).
         #[arg(long)]
         password_stdin: bool,
+        /// Replace the output file if it already exists.
         #[arg(long)]
         force: bool,
     },
@@ -86,18 +104,31 @@ fn run_app() -> Result<(), CliError> {
             output,
             message,
             file,
+            message_stdin,
             password_prompt,
             password_stdin,
             force,
-        } => encode(
-            &input,
-            &output,
-            message.as_deref(),
-            file.as_deref(),
-            password_prompt,
-            password_stdin,
-            force,
-        ),
+        } => {
+            let source = match (message, file, message_stdin) {
+                (Some(text), None, false) => DataSource::Message(Zeroizing::new(text)),
+                (None, Some(path), false) => DataSource::File(path),
+                (None, None, true) => DataSource::Stdin,
+                // clap's "data" group guarantees exactly one source.
+                _ => {
+                    return Err(
+                        "exactly one of --message, --file or --message-stdin is required".into(),
+                    )
+                }
+            };
+            encode(
+                &input,
+                &output,
+                &source,
+                password_prompt,
+                password_stdin,
+                force,
+            )
+        }
         Commands::Compare { original, modified } => compare(&original, &modified),
         Commands::Analyze { input } => analyze(&input),
         Commands::Decode {
@@ -110,44 +141,56 @@ fn run_app() -> Result<(), CliError> {
     }
 }
 
+/// Where `encode` takes the data to hide from.
+enum DataSource {
+    Message(Zeroizing<String>),
+    File(PathBuf),
+    Stdin,
+}
+
 fn encode(
     input: &Path,
     output: &Path,
-    message: Option<&str>,
-    file: Option<&Path>,
+    source: &DataSource,
     password_prompt: bool,
     password_stdin: bool,
     force: bool,
 ) -> Result<(), CliError> {
-    if message.is_some() == file.is_some() {
-        return Err("exactly one of --message or --file is required".into());
-    }
-
+    check_password_flags(password_prompt, password_stdin)?;
     let audio = PcmAudio::read_wav(input)?;
     let capacity = pipeline::capacity(&audio)?;
 
-    // Check the size before reading the file, asking for the password or
+    // Check the size before reading the data, asking for the password or
     // running Argon2: an oversized payload fails fast and cheaply.
-    let declared_len = match (message, file) {
-        (Some(text), _) => text.len() as u64,
-        (_, Some(path)) => fs::metadata(path)
-            .map_err(|error| format!("cannot read '{}': {error}", path.display()))?
-            .len(),
-        _ => 0,
-    };
-    ensure_fits(declared_len, capacity.max_user_bytes)?;
+    match source {
+        DataSource::Message(text) => ensure_fits(text.len() as u64, capacity.max_user_bytes)?,
+        DataSource::File(path) => ensure_fits(
+            fs::metadata(path)
+                .map_err(|error| format!("cannot read '{}': {error}", path.display()))?
+                .len(),
+            capacity.max_user_bytes,
+        )?,
+        DataSource::Stdin => {}
+    }
     check_destination(input, output, force)?;
 
-    let data = match (message, file) {
-        (Some(text), _) => text.as_bytes().to_vec(),
-        (_, Some(path)) => {
-            fs::read(path).map_err(|error| format!("cannot read '{}': {error}", path.display()))?
-        }
-        _ => Vec::new(),
+    let data = match source {
+        DataSource::Message(text) => Zeroizing::new(text.as_bytes().to_vec()),
+        DataSource::File(path) => Zeroizing::new(
+            fs::read(path).map_err(|error| format!("cannot read '{}': {error}", path.display()))?,
+        ),
+        DataSource::Stdin => read_bounded(io::stdin().lock(), capacity.max_user_bytes)?
+            .ok_or_else(|| {
+                format!(
+                    "data on standard input is larger than the {} bytes this audio file can \
+                     hold (run `freqveil analyze` for details)",
+                    capacity.max_user_bytes
+                )
+            })?,
     };
     ensure_fits(data.len() as u64, capacity.max_user_bytes)?;
 
-    let password = read_password(password_prompt, password_stdin)?;
+    let password = read_password(password_prompt, password_stdin, Confirm::Yes)?;
     let encoded = pipeline::encode(&audio, &data, password.as_bytes()).map_err(|error| {
         let message = format!("{error}; no output was written");
         CliError::from(message)
@@ -196,6 +239,7 @@ fn decode(
     password_stdin: bool,
     force: bool,
 ) -> Result<(), CliError> {
+    check_password_flags(password_prompt, password_stdin)?;
     let audio = PcmAudio::read_wav(input)?;
 
     // Extraction is cheap: report a missing payload before asking for the
@@ -214,8 +258,8 @@ fn decode(
     };
     check_destination(input, output, force)?;
 
-    let password = read_password(password_prompt, password_stdin)?;
-    let data = embedded.decrypt(password.as_bytes())?;
+    let password = read_password(password_prompt, password_stdin, Confirm::No)?;
+    let data = Zeroizing::new(embedded.decrypt(password.as_bytes())?);
 
     let pending = PendingOutput::new(output)?;
     {
@@ -339,25 +383,132 @@ fn compare(original_path: &Path, modified_path: &Path) -> Result<(), CliError> {
     Ok(())
 }
 
-fn read_password(prompt: bool, from_stdin: bool) -> Result<String, CliError> {
-    if prompt && from_stdin {
-        return Err("use either --password-prompt or --password-stdin, not both".into());
+/// Whether an interactive password must be typed twice.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Confirm {
+    Yes,
+    No,
+}
+
+/// Validates the password flags before any expensive work.
+fn check_password_flags(prompt: bool, from_stdin: bool) -> Result<(), CliError> {
+    match (prompt, from_stdin) {
+        (true, true) => Err("use either --password-prompt or --password-stdin, not both".into()),
+        (false, false) => Err("one of --password-prompt or --password-stdin is required".into()),
+        _ => Ok(()),
     }
+}
+
+fn read_password(
+    prompt: bool,
+    from_stdin: bool,
+    confirm: Confirm,
+) -> Result<Zeroizing<String>, CliError> {
+    check_password_flags(prompt, from_stdin)?;
     if prompt {
-        Ok(rpassword::prompt_password("Password: ")?)
-    } else if from_stdin {
-        let mut input = String::new();
-        io::stdin()
-            .take(MAX_PASSWORD_BYTES + 1)
-            .read_to_string(&mut input)?;
-        if input.len() as u64 > MAX_PASSWORD_BYTES {
-            return Err(format!("password on stdin exceeds {MAX_PASSWORD_BYTES} bytes").into());
+        let password = Zeroizing::new(rpassword::prompt_password("Password: ")?);
+        if confirm == Confirm::Yes {
+            let again = Zeroizing::new(rpassword::prompt_password("Confirm password: ")?);
+            ensure_same_password(&password, &again)?;
         }
-        Ok(input
-            .trim_end_matches('\n')
-            .trim_end_matches('\r')
-            .to_string())
+        Ok(password)
     } else {
-        Err("one of --password-prompt or --password-stdin is required".into())
+        let bytes = read_bounded(io::stdin().lock(), MAX_PASSWORD_BYTES as usize)?
+            .ok_or_else(|| format!("password on stdin exceeds {MAX_PASSWORD_BYTES} bytes"))?;
+        let text =
+            std::str::from_utf8(&bytes).map_err(|_| "password on stdin is not valid UTF-8")?;
+        let mut password = Zeroizing::new(text.to_owned());
+        strip_line_ending(&mut password);
+        Ok(password)
+    }
+}
+
+/// A typo in an encode password would make the data unrecoverable, so the
+/// interactive password is typed twice.
+fn ensure_same_password(first: &str, second: &str) -> Result<(), CliError> {
+    if first != second {
+        return Err("passwords do not match; nothing was written".into());
+    }
+    Ok(())
+}
+
+/// Removes trailing `\n` characters, then trailing `\r` characters, in place
+/// so that the secret is not copied. These are the semantics of format v1/v2
+/// releases: changing them would make existing passwords fail.
+fn strip_line_ending(text: &mut String) {
+    while text.ends_with('\n') {
+        text.pop();
+    }
+    while text.ends_with('\r') {
+        text.pop();
+    }
+}
+
+/// Reads at most `limit` bytes. Returns `None`, instead of truncating, when
+/// the input is longer.
+fn read_bounded(reader: impl Read, limit: usize) -> Result<Option<Zeroizing<Vec<u8>>>, CliError> {
+    let mut buffer = Zeroizing::new(Vec::new());
+    let limit_plus_one = (limit as u64).saturating_add(1);
+    reader
+        .take(limit_plus_one)
+        .read_to_end(&mut buffer)
+        .map_err(|error| format!("cannot read standard input: {error}"))?;
+    if buffer.len() > limit {
+        return Ok(None);
+    }
+    Ok(Some(buffer))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn read_bounded_accepts_the_limit_and_rejects_more() {
+        let exact = read_bounded(&b"abcd"[..], 4)
+            .expect("read succeeds")
+            .expect("4 bytes fit");
+        assert_eq!(exact.as_slice(), b"abcd");
+        let empty = read_bounded(&b""[..], 0)
+            .expect("read succeeds")
+            .expect("empty fits");
+        assert!(empty.is_empty());
+        assert!(read_bounded(&b"abcde"[..], 4)
+            .expect("read succeeds")
+            .is_none());
+        assert!(read_bounded(&b"a"[..], 0).expect("read succeeds").is_none());
+    }
+
+    #[test]
+    fn trailing_newlines_are_stripped_as_before() {
+        for (input, expected) in [
+            ("secret\n", "secret"),
+            ("secret\r\n", "secret"),
+            ("secret\n\n", "secret"),
+            ("secret\r", "secret"),
+            ("secret\n\r", "secret\n"),
+            ("secret", "secret"),
+            ("sec\rret", "sec\rret"),
+            ("", ""),
+        ] {
+            let mut text = input.to_string();
+            strip_line_ending(&mut text);
+            assert_eq!(text, expected, "input {input:?}");
+        }
+    }
+
+    #[test]
+    fn mismatched_confirmation_is_rejected() {
+        assert!(ensure_same_password("hunter2", "hunter2").is_ok());
+        let error = ensure_same_password("hunter2", "hunter3").expect_err("mismatch");
+        assert!(error.to_string().contains("do not match"));
+    }
+
+    #[test]
+    fn password_flags_must_be_exclusive_and_present() {
+        assert!(check_password_flags(true, false).is_ok());
+        assert!(check_password_flags(false, true).is_ok());
+        assert!(check_password_flags(true, true).is_err());
+        assert!(check_password_flags(false, false).is_err());
     }
 }

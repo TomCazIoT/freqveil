@@ -1,25 +1,14 @@
-use std::fmt;
+use thiserror::Error;
 
 use crate::audio::PcmAudio;
 
-#[derive(Debug)]
+#[derive(Debug, Error)]
 pub enum AnalysisError {
+    #[error("incompatible audio formats: {0}")]
     IncompatibleFormat(String),
+    #[error("at least one audio file is empty")]
     EmptyInput,
 }
-
-impl fmt::Display for AnalysisError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::IncompatibleFormat(reason) => {
-                write!(formatter, "incompatible audio formats: {reason}")
-            }
-            Self::EmptyInput => write!(formatter, "at least one audio file is empty"),
-        }
-    }
-}
-
-impl std::error::Error for AnalysisError {}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct AudioComparison {

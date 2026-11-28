@@ -87,11 +87,28 @@ vérifié par AES-GCM.
   l'ordre des coefficients. Toute personne qui connaît l'algorithme peut
   confirmer la présence d'un payload. Le contenu reste confidentiel, mais sa
   présence ne l'est pas.
-- Le mot de passe et la clé dérivée ne sont pas effacés de la mémoire après
-  usage (pas de `zeroize`).
+- **Effacement mémoire partiel.** Le mot de passe, la clé dérivée et les
+  données lues ou extraites par la CLI sont tenus dans des tampons `Zeroizing`
+  (crate `zeroize`), effacés à leur libération. `aes-gcm` et `argon2` sont
+  compilés avec leur feature `zeroize`, qui efface l'état interne AES et les
+  blocs Argon2. Restent non effacés : les copies intermédiaires faites par
+  `rpassword`, `clap` (texte de `--message`) et l'allocateur lors d'un
+  agrandissement de tampon, le texte clair déchiffré à l'intérieur de
+  `pipeline` avant son retour, les pages éventuellement écrites en swap ou dans
+  un core dump. L'effacement réduit la fenêtre d'exposition ; il ne la supprime
+  pas.
+- À l'encodage, `--password-prompt` demande une confirmation : une faute de
+  frappe rendrait les données irrécupérables. `--password-stdin` n'en demande
+  pas (usage scripté).
 - Le texte passé par `--message` est visible dans la liste des processus et
-  l'historique du shell. Pour un contenu sensible, préférer `--file`.
+  l'historique du shell. Pour un contenu sensible, préférer `--message-stdin`
+  ou `--file`.
 - La stéganographie ne rend pas la présence des données invisible ; le
   chiffrement ne rend pas l'analyse stéganographique inutile.
 - Aucune garantie de sécurité absolue n'est fournie.
-- `cargo audit` et `cargo deny` n'ont pas été lancés.
+- `cargo audit` est exécuté par la CI (base RustSec). `cargo deny` (licences,
+  sources) n'est pas encore configuré.
+- Le code `unsafe` est interdit dans le crate (`unsafe_code = "forbid"`) ; les
+  dépendances en contiennent.
+- Le décodeur MP3 `rusty_mp3`, peu répandu, n'est compilé qu'avec la feature
+  `mp3` et ne sert qu'au laboratoire de robustesse : la CLI ne l'embarque pas.
