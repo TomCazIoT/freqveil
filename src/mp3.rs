@@ -85,7 +85,15 @@ pub fn decode_mp3(bytes: &[u8]) -> Result<(Vec<f32>, u32, u16), Mp3CodecError> {
 }
 
 /// Round-trips a PCM buffer through MP3 at the given bitrate.
-pub fn mp3_roundtrip(audio: &PcmAudio, bitrate_kbps: u32) -> Result<PcmAudio, Mp3CodecError> {
+///
+/// Returns the decoded audio and the number of samples clipped to the PCM
+/// range: an MP3 decoder may overshoot full scale. The output is **not**
+/// aligned: it starts with the encoder delay and is padded to whole MP3
+/// frames (see `robustness::align_to_reference`).
+pub fn mp3_roundtrip(
+    audio: &PcmAudio,
+    bitrate_kbps: u32,
+) -> Result<(PcmAudio, usize), Mp3CodecError> {
     let channels = audio.channels();
     let sample_rate = audio.sample_rate();
     let bits = audio.bits_per_sample();
@@ -105,7 +113,7 @@ pub fn mp3_roundtrip(audio: &PcmAudio, bitrate_kbps: u32) -> Result<PcmAudio, Mp
         converted.push(f64::from(*sample) * scale);
     }
 
-    Ok(PcmAudio::from_f64_samples(
+    Ok(PcmAudio::from_f64_samples_saturating(
         decoded_channels,
         decoded_rate,
         bits,
@@ -123,7 +131,8 @@ mod tests {
             .map(|n| 1000.0 * (0.071 * n as f64).sin())
             .collect();
         let audio = PcmAudio::from_f64_samples(1, 48_000, 16, &samples).expect("valid audio");
-        let round_tripped = mp3_roundtrip(&audio, 128).expect("MP3 round trip should succeed");
+        let (round_tripped, _clipped) =
+            mp3_roundtrip(&audio, 128).expect("MP3 round trip should succeed");
 
         assert_eq!(round_tripped.channels(), 1);
         assert_eq!(round_tripped.sample_rate(), 48_000);

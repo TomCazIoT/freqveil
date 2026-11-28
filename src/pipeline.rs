@@ -308,6 +308,23 @@ pub fn decode(audio: &PcmAudio, password: &[u8]) -> Result<Vec<u8>, PipelineErro
     extract_embedded(audio)?.decrypt(password)
 }
 
+/// Extracts the first `wanted` coefficient bits in format version 2 order
+/// (frame header included), without decoding them.
+///
+/// Fewer bits are returned when the file is too short. This is a measurement
+/// helper for the robustness laboratory: it reads the parity of the QIM
+/// lattice whether or not a payload is present.
+pub fn extract_v2_bits(audio: &PcmAudio, wanted: usize) -> Result<Vec<u8>, PipelineError> {
+    let mut bits = read_v2_bits(
+        audio,
+        block_config()?,
+        step_for(audio.bits_per_sample()),
+        wanted,
+    )?;
+    bits.truncate(wanted);
+    Ok(bits)
+}
+
 /// Reads a version 2 frame. Returns `Ok(None)` when no version 2 header is
 /// present, so that the caller can try version 1.
 ///

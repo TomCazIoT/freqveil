@@ -203,52 +203,82 @@ L'encodage convertit les échantillons PCM entiers en `f32` dans `[-1, 1]`,
 encode en CBR, puis le décodage restitue des échantillons `f32`. La conversion
 retourne du PCM entier.
 
-La compression MP3 modifie le signal et la longueur (délai et bourrage de
-l'encodeur). La méthode n'est pas bit-exacte et n'est pas robuste avec les
-paramètres actuels : le BER mesuré est d'environ 0,40 pour 128 et 64 kbps.
+La compression MP3 modifie le signal et la longueur : le décodeur restitue
+d'abord le délai de l'encodeur, puis le signal, complété jusqu'à un nombre
+entier de trames MP3. Le décodage peut dépasser la pleine échelle : les
+échantillons sont saturés et comptés. Le laboratoire compense le délai par
+intercorrélation (voir ci-dessous). Avec `rusty_mp3` 1.2.2, le délai mesuré est
+de **2209 trames** à 128 et 64 kbps, stable d'un essai à l'autre.
 
 ## Robustesse mesurée
 
+Le module `freqveil::robustness` mesure la vraie chaîne v2
+(`pipeline::encode`) : conteneur chiffré, cadre v2, QIM par canal. Pour chaque
+transformation, il donne :
+
+- le BER sur les bits du cadre (en-tête compris), relus par
+  `pipeline::extract_v2_bits` ;
+- la récupération des données, c'est-à-dire `pipeline::decode` renvoie
+  exactement les données d'origine ;
+- le nombre d'échantillons saturés et, pour le MP3, le délai compensé.
+
+Une transformation qui échoue est signalée comme erreur, avec un BER
+« n/a » : aucune valeur par défaut n'est inventée.
+
+**Compensation du délai.** Le délai est le décalage `0..=4096` trames qui
+maximise l'intercorrélation du premier canal sur 16 384 trames au plus. La
+sortie est ensuite coupée à la longueur d'origine. Ce calcul utilise le signal
+de référence, qu'un vrai destinataire n'a pas : les résultats MP3 sont donc un
+**cas favorable**. Le décodeur `freqveil decode` ne compense aucun délai.
+
 Mesures obtenues avec `cargo run --release --example robustness --features mp3`
-(les lignes MP3 n'apparaissent qu'avec cette feature) sur un signal
-synthétique mono 16 bits de 8192 échantillons, DCT rectangulaire `N = 64`,
-`Q = 16`. L'exemple utilise l'API v1 (`steganography::embed`), identique au
-format v2 pour du mono 16 bits, sans le conteneur chiffré :
+sur deux signaux synthétiques de 8192 trames, 16 bits, 48 kHz (`Q = 16`) :
+un mono, et un stéréo dont les canaux diffèrent (fréquences, phases et niveaux
+distincts). Payload : 15 octets, soit 856 bits de cadre. Le sel et le nonce
+sont aléatoires, donc les bits du cadre changent à chaque essai : le tableau
+donne l'intervalle observé sur 5 essais. Aucun échantillon n'a été saturé.
 
-| Transformation | BER mesuré | Payload récupéré |
-| --- | ---: | --- |
-| Volume ×0,5 | 0,3306 | non |
-| Volume ×2,0 | 0,3992 | non |
-| Bruit additif, amplitude 1 | 0,0000 | oui |
-| Bruit additif, amplitude 5 | 0,0161 | non |
-| Quantification 12 bits | 0,0927 | non |
-| Quantification 8 bits | 0,4839 | non |
-| Troncature à 4096 échantillons | 0,0000 | oui |
-| Recadrage 1024..5120 | 0,4556 | non |
-| Rééchantillonnage ×0,5 | 0,5040 | non |
-| Rééchantillonnage ×2,0 | 0,4435 | non |
-| Conversion mono | 0,0000 | oui |
-| MP3 128 kbps | 0,3992 | non |
-| MP3 64 kbps | 0,3992 | non |
+| Transformation | BER mono | Récupéré (mono) | BER stéréo | Récupéré (stéréo) |
+| --- | ---: | --- | ---: | --- |
+| Volume ×0,5 | 0,27 à 0,30 | non | 0,27 à 0,29 | non |
+| Volume ×2,0 | 0,33 à 0,35 | non | 0,34 à 0,36 | non |
+| Bruit additif, amplitude 1 | 0 | oui (5/5) | 0 | oui (5/5) |
+| Bruit additif, amplitude 5 | 0,005 à 0,008 | non | 0,005 à 0,006 | non |
+| Quantification 12 bits | 0,067 à 0,079 | non | 0,074 à 0,095 | non |
+| Quantification 8 bits | 0,48 à 0,51 | non | 0,47 à 0,52 | non |
+| Troncature à 4096 échantillons | 0 | oui (5/5) | 0 | oui (5/5) |
+| Recadrage 1024..5120 | 0,41 à 0,43 | non | 0,38 à 0,41 | non |
+| Rééchantillonnage ×0,5 | 0,45 à 0,50 | non | 0,43 à 0,49 | non |
+| Rééchantillonnage ×2,0 | 0,44 à 0,46 | non | 0,43 à 0,48 | non |
+| Conversion mono | 0 (sans effet) | oui (5/5) | 0,42 à 0,44 | non |
+| Conversion stéréo | 0,35 à 0,39 | non | 0 (sans effet) | oui (5/5) |
+| MP3 128 kbps, délai compensé | 0,030 à 0,054 | non | 0,35 à 0,39 | non |
+| MP3 64 kbps, délai compensé | 0,23 à 0,30 | non | 0,41 à 0,44 | non |
 
-Mesures refaites après le passage à la QIM « au voisin le plus proche ».
 Précautions de lecture :
 
-- Un BER de 0,5 correspond au hasard : ce n'est pas une récupération partielle.
-- La valeur 0,3992, identique pour le volume ×2 et les deux débits MP3, est la
-  proportion de bits à 1 du payload de test. L'extraction rend alors des bits
-  tous nuls. Pour le volume ×2, `round(2q)` est toujours pair. Pour le MP3, le
-  délai de l'encodeur n'est pas compensé : ce chiffre reflète une désynchronisation
-  et pas une mesure de robustesse du codec.
-- La « conversion mono » est mesurée sur un signal **mono**, où elle ne change
-  rien. Elle ne dit rien du cas stéréo.
+- Le cadre transporte un texte chiffré, donc des bits quasi aléatoires : un BER
+  proche de 0,5 correspond au hasard, pas à une récupération partielle.
+- Sans code correcteur, une seule erreur de bit suffit à faire échouer le
+  CRC-32 ou le tag GCM. Un BER faible mais non nul (bruit d'amplitude 5,
+  MP3 128 kbps en mono) donne donc « non récupéré ».
+- L'ancienne valeur MP3 de 0,3992 venait d'un délai non compensé : le décodeur
+  lisait le délai de l'encodeur et rendait des bits tous nuls. Elle ne mesurait
+  pas le codec.
+- La conversion stéréo vers mono est maintenant mesurée sur un vrai signal
+  stéréo : le mélange des deux canaux détruit la parité QIM (BER proche du
+  hasard). Le format v2 traite les canaux séparément et ne survit pas à un
+  mélange.
+- Le MP3 stéréo est bien plus destructeur que le MP3 mono au même débit ; la
+  cause (stéréo jointe, répartition du débit) n'a pas été analysée.
 - `ResampleNearest` est un rééchantillonnage par plus proche voisin, sans
   filtrage. Ce n'est pas un rééchantillonneur réaliste.
 
 Ces résultats montrent que la QIM à pas fixe n'est pas invariante à
-l'échelle, n'est pas robuste au rééchantillonnage ni au recadrage, et
-survit à un bruit faible et à la troncature lorsque le payload tient dans le
-préfixe conservé. Ils sont des mesures sur un jeu de test, pas une promesse.
+l'échelle, n'est pas robuste au rééchantillonnage, au recadrage, au mélange
+des canaux ni au MP3, et survit à un bruit faible et à la troncature lorsque le
+payload tient dans le préfixe conservé. Ce sont des mesures sur un jeu de test,
+pas une promesse.
 
 ## Performances mesurées
 
@@ -285,7 +315,9 @@ valeurs dépendent de la machine : ce sont des mesures, pas des garanties.
   rééchantillonnage ou au recadrage.
 - La FFT expérimentale a une capacité plus faible et n'a pas été évaluée pour
   la robustesse.
-- La compression MP3 a été testée avec `rusty_mp3` : le payload n'est pas
-  récupéré avec la QIM à pas fixe actuelle.
+- La compression MP3 a été testée avec `rusty_mp3`, délai compensé : le
+  payload n'est pas récupéré avec la QIM à pas fixe actuelle, même à 128 kbps
+  en mono où le BER descend à environ 4 %.
+- La conversion stéréo vers mono détruit le payload v2.
 - Aucun profil `quality`, `balanced` ou `robust` n'est encore défini avec un
   comportement mesuré.

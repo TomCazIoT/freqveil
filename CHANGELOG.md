@@ -4,6 +4,26 @@ Les changements notables du projet sont consignés ici.
 
 ## [Non publié]
 
+### Robustesse (lot E de l'audit)
+
+- `robustness::measure_pipeline` remplace `measure_dct` : il mesure la vraie
+  chaîne v2 (chiffrement, cadre, QIM par canal) au lieu de l'API v1.
+- Plus aucune erreur convertie en valeur par défaut : un échec d'encodage est
+  propagé (`RobustnessError`), un échec de transformation ou d'extraction est
+  consigné, et le BER vaut `None` (« n/a ») quand aucun bit n'est comparé, au
+  lieu de 1,0.
+- Résultats enrichis : échantillons saturés, délai compensé, bits embarqués,
+  erreur de décodage.
+- Les transformations saturent au lieu d'échouer, et comptent les
+  échantillons écrêtés. `mp3::mp3_roundtrip` renvoie `(PcmAudio, clipped)`.
+- Compensation du délai MP3 par intercorrélation
+  (`robustness::align_to_reference`) : 2209 trames mesurées avec `rusty_mp3`.
+  Le BER MP3 128 kbps mono passe de 0,3992 (artefact) à 0,03-0,05.
+- Nouveau `pipeline::extract_v2_bits` (bits bruts du cadre, pour la mesure).
+- L'exemple `robustness` mesure un signal mono et un vrai signal stéréo, et
+  ajoute la conversion stéréo. Le tableau de `docs/ALGORITHMS.md` est remesuré
+  (5 essais) : la conversion stéréo vers mono détruit le payload v2.
+
 ### Durcissement (lot D de l'audit)
 
 - Effacement mémoire avec `zeroize` : mot de passe, clé dérivée et données de

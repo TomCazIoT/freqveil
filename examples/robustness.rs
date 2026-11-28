@@ -1,20 +1,40 @@
-use freqveil::audio::PcmAudio;
-use freqveil::dsp::BlockDctConfig;
-use freqveil::robustness::{measure_dct, Transform};
-use freqveil::steganography::{PayloadAlgorithm, TestPayload, QUANTIZATION_STEP};
+//! Robustness measurement of the format version 2 pipeline.
+//!
+//! Run with `cargo run --release --example robustness` (no MP3) or
+//! `cargo run --release --example robustness --features mp3`.
+//! The signals are synthetic and deterministic; results are reproducible.
 
-fn main() {
-    let samples: Vec<f64> = (0..8192)
+use freqveil::audio::PcmAudio;
+use freqveil::robustness::{measure_pipeline, Transform};
+
+const FRAMES: usize = 8192;
+const SAMPLE_RATE: u32 = 48_000;
+const DATA: &[u8] = b"robustness test";
+const PASSWORD: &[u8] = b"robustness-password";
+
+fn mono_signal() -> Result<PcmAudio, Box<dyn std::error::Error>> {
+    let samples: Vec<f64> = (0..FRAMES)
         .map(|n| {
             let n = n as f64;
             1000.0 * (0.071 * n).sin() + 250.0 * (0.193 * n).cos()
         })
         .collect();
-    let audio = PcmAudio::from_f64_samples(1, 48_000, 16, &samples).expect("valid audio");
-    let payload = TestPayload::new(PayloadAlgorithm::BlockDct, b"robustness test".to_vec())
-        .expect("valid payload");
-    let config = BlockDctConfig::rectangular(64).expect("valid config");
+    Ok(PcmAudio::from_f64_samples(1, SAMPLE_RATE, 16, &samples)?)
+}
 
+/// Left and right differ (frequency, phase and level), so a mono down-mix
+/// really changes the signal.
+fn stereo_signal() -> Result<PcmAudio, Box<dyn std::error::Error>> {
+    let mut samples = Vec::with_capacity(FRAMES * 2);
+    for n in 0..FRAMES {
+        let n = n as f64;
+        samples.push(1000.0 * (0.071 * n).sin() + 250.0 * (0.193 * n).cos());
+        samples.push(800.0 * (0.053 * n + 1.0).sin() + 300.0 * (0.231 * n).cos());
+    }
+    Ok(PcmAudio::from_f64_samples(2, SAMPLE_RATE, 16, &samples)?)
+}
+
+fn transforms() -> Vec<Transform> {
     #[allow(unused_mut)] // only mutated when the `mp3` feature is enabled
     let mut transforms = vec![
         Transform::Volume(0.5),
@@ -37,31 +57,50 @@ fn main() {
         Transform::ResampleNearest(0.5),
         Transform::ResampleNearest(2.0),
         Transform::ToMono,
+        Transform::ToStereo,
     ];
-    // MP3 transforms need `cargo run --example robustness --features mp3`.
     #[cfg(feature = "mp3")]
     transforms.extend([
         Transform::Mp3 { bitrate_kbps: 128 },
         Transform::Mp3 { bitrate_kbps: 64 },
     ]);
+    transforms
+}
 
-    let results = measure_dct(&audio, &payload, config, QUANTIZATION_STEP, &transforms);
+fn report(name: &str, audio: &PcmAudio) -> Result<(), Box<dyn std::error::Error>> {
+    let results = measure_pipeline(audio, DATA, PASSWORD, &transforms())?;
+    println!("## {name}");
     println!(
-        "{:<28} {:>8} {:>8} {:>8} {:>10} {:>10}",
-        "transform", "in", "out", "bits", "BER", "recovered"
+        "{:<38} {:>7} {:>7} {:>6} {:>6} {:>8} {:>9}",
+        "transform", "out", "clipped", "delay", "bits", "BER", "recovered"
     );
     for result in results {
+        let ber = result
+            .ber
+            .map_or_else(|| "n/a".to_string(), |ber| format!("{ber:.4}"));
+        let delay = result
+            .delay_frames
+            .map_or_else(|| "-".to_string(), |delay| delay.to_string());
         println!(
-            "{:<28} {:>8} {:>8} {:>8} {:>10.4} {:>10}",
+            "{:<38} {:>7} {:>7} {:>6} {:>6} {:>8} {:>9}",
             result.transform,
-            result.input_samples,
             result.output_samples,
+            result.clipped_samples,
+            delay,
             result.compared_bits,
-            result.ber,
+            ber,
             result.payload_recovered
         );
         if let Some(error) = result.error {
-            println!("  error: {error}");
+            println!("  measurement error: {error}");
         }
     }
+    println!();
+    Ok(())
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    report("mono 16 bits, 8192 frames", &mono_signal()?)?;
+    report("stereo 16 bits, 8192 frames (L != R)", &stereo_signal()?)?;
+    Ok(())
 }

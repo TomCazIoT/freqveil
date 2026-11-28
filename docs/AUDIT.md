@@ -28,7 +28,14 @@
 > - Non traités dans le lot D : `#![warn(missing_docs)]`, codes de sortie
 >   distincts, politique de versions (`clap`, `thiserror` non figés), version
 >   de toolchain figée, `cargo deny`, cible `cargo-fuzz`.
-> - Restent ouverts : P1-3 (module de robustesse) et le lot E.
+> - **Lot E** appliqué : P1-3 résolu. `robustness` mesure la chaîne v2
+>   (`measure_pipeline`), sans `unwrap_or_default`, BER `None` quand rien n'est
+>   comparé. Délai MP3 compensé par intercorrélation (2209 trames, cas
+>   favorable car la référence est utilisée). Test stéréo vers mono sur un vrai
+>   signal stéréo. Tableau remesuré dans `docs/ALGORITHMS.md`.
+> - Les cinq lots du plan sont appliqués. Restent les points non traités du
+>   lot D ci-dessus, la signature `FVTP` en clair (choix de conception) et une
+>   passe générale sur la documentation.
 
 ## Contexte
 
