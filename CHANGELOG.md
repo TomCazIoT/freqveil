@@ -14,6 +14,9 @@ Notable changes to the project are recorded here.
   tested example.
 - `Cargo.toml`: `homepage`, `documentation`, docs.rs built with all features.
 - `CITATION.cff` for the GitHub "Cite this repository" button.
+- Social preview image `docs/assets/social-preview.png` (1280×640), built
+  from real command output by `scripts/make_social_preview.py`; used as the
+  site's Open Graph image and at the top of the README.
 - Version 1.1.0: first release writing embedded format version 2.
 
 ### Test samples

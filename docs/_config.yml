@@ -7,6 +7,8 @@ description: >-
 url: https://tomcaziot.github.io
 baseurl: /freqveil
 lang: en
+# Open Graph / Twitter card image (jekyll-seo-tag).
+image: /assets/social-preview.png
 theme: jekyll-theme-cayman
 plugins:
   - jekyll-seo-tag

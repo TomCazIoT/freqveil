@@ -3,6 +3,8 @@
 [![Rust 1.89+](https://img.shields.io/badge/rust-1.89%2B-orange)](Cargo.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
+![freqveil hides an encrypted message in a WAV file: real analyze, encode and decode output on a guitar recording](docs/assets/social-preview.png)
+
 **freqveil** is an open-source **audio steganography** tool and Rust library:
 it **hides a message or a file inside a WAV audio file**, extracts it again
 with a password, reports how much data a file can hold and measures the
