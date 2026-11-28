@@ -1,316 +1,359 @@
-# Rapport d'audit — `freqveil` 1.0.0 (branche `First_Draft`, commit 82f382f)
+# Audit report: `freqveil` 1.0.0 (branch `First_Draft`, commit 82f382f)
 
-> **État au 2026-11-27 :**
-> - **Lot A** appliqué (commit `993944c`), avec P0-1. Tests :
+> **Status on 2026-11-28:**
+> - **Lot A** applied (commit `993944c`), including P0-1. Tests:
 >   `tests/cli_safety.rs`.
-> - **Lot B** appliqué : format v2 (canaux séparés, Q relatif, paramètres dans
->   l'en-tête, FVTP intérieur supprimé, identifiant FFT), module
->   `src/pipeline.rs` et lecture v1 conservée. Tests :
->   `tests/format_compat.rs` et `src/pipeline.rs`. P1-1 et les points §3.6,
->   §4 et §5 (logique métier dans la CLI) sont résolus. La signature en clair
->   (§2, détectabilité) est conservée volontairement, et documentée.
-> - **Lot C** appliqué : traitement limité aux blocs utiles (§3.1). La sortie
->   est construite en `i32`, ce qui porte le pic mémoire d'environ
->   43 octets/échantillon à environ 8 octets/échantillon (§3.2). Les bits ne
->   sont matérialisés que pour le payload (§3.3). La DCT n'est planifiée que
->   sur des préfixes (§3.4). Mesures dans `docs/ALGORITHMS.md`. La lecture WAV
->   (`hound`) est désormais le poste dominant. La méthode FFT, accessible
->   seulement par l'API, traite encore tout le signal.
-> - **Lot D** appliqué : `zeroize` (mot de passe, clé, données de la CLI,
->   features `zeroize` d'`aes-gcm`/`argon2`), confirmation du mot de passe à
->   l'encodage, `--message-stdin` borné par la capacité, `thiserror` partout
->   (`TransformError` remplace les `String`), `unsafe_code = "forbid"`, feature
->   `mp3` optionnelle, CI (doctests, Clippy sans features, MSRV, `cargo audit`,
->   cache), `tempfile` et `proptest`. MSRV mesurée : **1.89** et non 1.88
->   (`aes` 0.9.4 l'impose). Tests : `tests/properties.rs`,
->   `tests/cli_input.rs`, tests unitaires de `src/cli.rs`. `cargo audit`
->   (2026-11-28, 1571 avis RustSec) : aucune vulnérabilité sur 81 crates.
-> - Non traités dans le lot D : `#![warn(missing_docs)]`, codes de sortie
->   distincts, politique de versions (`clap`, `thiserror` non figés), version
->   de toolchain figée, `cargo deny`, cible `cargo-fuzz`.
-> - **Lot E** appliqué : P1-3 résolu. `robustness` mesure la chaîne v2
->   (`measure_pipeline`), sans `unwrap_or_default`, BER `None` quand rien n'est
->   comparé. Délai MP3 compensé par intercorrélation (2209 trames, cas
->   favorable car la référence est utilisée). Test stéréo vers mono sur un vrai
->   signal stéréo. Tableau remesuré dans `docs/ALGORITHMS.md`.
-> - Les cinq lots du plan sont appliqués. Restent les points non traités du
->   lot D ci-dessus, la signature `FVTP` en clair (choix de conception) et une
->   passe générale sur la documentation.
+> - **Lot B** applied (commit `a57b06d`): format v2 (separate channels,
+>   relative Q, parameters in the header, inner FVTP removed, FFT id), module
+>   `src/pipeline.rs`, v1 reading kept. Tests: `tests/format_compat.rs` and
+>   `src/pipeline.rs`. P1-1 and items §3.6, §4 and §5 (business logic in the
+>   CLI) are resolved. The clear signature (§2, detectability) is kept on
+>   purpose and documented.
+> - **Lot C** applied (commit `a740d48`): processing limited to the useful
+>   blocks (§3.1). The output is built as `i32`, which brings the memory peak
+>   from about 43 bytes/sample to about 8 bytes/sample (§3.2). Bits are only
+>   materialised for the payload (§3.3). The DCT is only planned on prefixes
+>   (§3.4). Measurements in `docs/ALGORITHMS.md`. WAV reading (`hound`) is now
+>   the dominant cost. The FFT method, reachable only through the API, still
+>   processes the whole signal.
+> - **Lot D** applied (commit `b4947e9`): `zeroize` (password, key, CLI data,
+>   `zeroize` features of `aes-gcm`/`argon2`), password confirmation when
+>   encoding, `--message-stdin` bounded by the capacity, `thiserror`
+>   everywhere (`TransformError` replaces `String`), `unsafe_code = "forbid"`,
+>   optional `mp3` feature, CI (doctests, Clippy without features, MSRV,
+>   `cargo audit`, cache), `tempfile` and `proptest`. Measured MSRV: **1.89**,
+>   not 1.88 (imposed by `aes` 0.9.4). Tests: `tests/properties.rs`,
+>   `tests/cli_input.rs`, unit tests of `src/cli.rs`. `cargo audit`
+>   (2026-11-28, 1571 RustSec advisories): no vulnerability in 81 crates.
+> - Not done in lot D: `#![warn(missing_docs)]`, distinct exit codes, version
+>   policy (`clap`, `thiserror` not pinned), pinned toolchain, `cargo deny`,
+>   `cargo-fuzz` target.
+> - **Lot E** applied: P1-3 resolved. `robustness` measures the v2 chain
+>   (`measure_pipeline`), without `unwrap_or_default`, with a `None` BER when
+>   nothing is compared. MP3 delay compensated by cross-correlation (2209
+>   frames; best case, since the reference is used). Stereo-to-mono test on a
+>   real stereo signal. Table measured again in `docs/ALGORITHMS.md`.
+> - Documentation pass: all documents translated to English, `docs/GUIDE.md`
+>   added, README, ARCHITECTURE and SECURITY rewritten, `--help` completed.
+> - Still open: the items not done in lot D above and the clear `FVTP`
+>   signature (design choice).
+>
+> The findings below describe the code **at commit 82f382f**; line numbers
+> refer to that commit.
 
-## Contexte
+## Context
 
-Audit demandé : relire README, AGENTS.md, CAHIER_DES_CHARGES.md et `docs/`, puis tout le
-code (`src/`, `tests/`, `examples/`, CI), afin de produire un rapport qui rende l'application
-plus **stable**, plus **correcte** et plus **efficace**. Méthode : lecture complète du code
-(~3 000 lignes Rust) confrontée aux exigences du cahier des charges et aux règles d'AGENTS.md.
-Les commandes `cargo` n'ont **pas** été exécutées pendant l'audit (mode lecture seule). Les
-constats marqués « analytique » sont démontrés par lecture du code. Chacun est accompagné d'un
-test de reproduction à écrire.
+Requested audit: read the README, AGENTS.md, CAHIER_DES_CHARGES.md and
+`docs/`, then all the code (`src/`, `tests/`, `examples/`, CI), and produce a
+report that makes the application more **stable**, more **correct** and more
+**efficient**. Method: complete reading of the code (~3,000 lines of Rust)
+against the requirements of the specification and the rules of AGENTS.md.
+The `cargo` commands were **not** run during the audit (read-only mode).
+Findings marked "analytical" are shown by reading the code. Each comes with a
+reproduction test to write.
 
-**Verdict global :** la base est saine. Modules bien découpés, `thiserror`, allocations bornées
-avec `try_reserve_exact`, aucun `unsafe`, primitives cryptographiques reconnues avec AAD,
-vecteurs de test connus. En revanche, la chaîne `encode`/`decode` a **trois défauts de
-justesse** qui peuvent produire un fichier stéganographié **impossible à décoder**, ou faire
-**perdre un fichier existant**. Le format embarqué réel n'est pas documenté et plusieurs documents
-contredisent le code. Le passage en « 1.0.0 stabilisée » est prématuré.
+**Overall verdict:** the base is sound. Well-split modules, `thiserror`,
+allocations bounded with `try_reserve_exact`, no `unsafe`, recognised
+cryptographic primitives with AAD, known test vectors. However, the
+`encode`/`decode` chain has **three correctness defects** that can produce a
+stego file that is **impossible to decode**, or **lose an existing file**. The
+real embedded format is not documented and several documents contradict the
+code. Calling it "1.0.0 stabilised" is premature.
 
-Légende : **P0** critique (perte de données / résultat faux), **P1** majeur, **P2** mineur / qualité.
-
----
-
-## 1. Correction et stabilité
-
-### P0-1 — La capacité compte le dernier bloc partiel, qui ne conserve pas les bits (confirmé par un essai : 4133 échantillons, 495 octets annoncés, extraction en échec CRC)
-- `src/steganography/embedding.rs:35-45` et `src/dsp/block.rs:286` (`block_count`, `div_ceil`) :
-  un bloc final partiel (complété par des zéros) est compté comme 63 bits utilisables.
-- `src/dsp/block.rs:265` : la synthèse ne réécrit que les `r < 64` premiers échantillons de ce bloc.
-  À l'extraction, le bloc est de nouveau complété par des zéros, ce qui donne d'autres coefficients.
-  Les bits insérés dans ce bloc sont donc **perdus**.
-- Conséquence : si un fichier n'a pas une longueur multiple de 64, `analyze` annonce jusqu'à
-  ~7 octets de trop. Un `encode` à la limite **réussit** mais le `decode` échoue. Le cahier
-  l'interdit (§6 Étape 6 : « n'annonce jamais une capacité supérieure… »).
-- Les tests ne le voient pas : toutes les longueurs testées (4096, 8192) sont des multiples de 64.
-  Le test `tests/cli_analyze.rs` encode à la limite mais **ne décode pas**.
-- Même défaut dans `src/steganography/fft_embedding.rs:29-41`.
-- **Correctif :** ne compter que les blocs complets (`sample_count / block_size`) pour la capacité,
-  l'insertion et l'extraction. Test : WAV de 4096+37 échantillons, encodage à capacité maximale,
-  puis décodage.
-
-### P0-2 — Saturation : un audio fort fait échouer l'encodage, et `--force` a déjà supprimé la sortie
-- `src/audio.rs:188-191` : la doc promet un écrêtage (« clamped »). Le code (`:211-215`)
-  **renvoie une erreur** `SampleOutOfRange`. Une musique masterisée près de 0 dBFS échoue donc avec un
-  message incompréhensible (« sample at index N is outside the range »).
-- `src/cli.rs:158-160` : avec `--force`, la sortie est supprimée **avant** l'insertion et
-  l'écriture (`:162-169`). Si une erreur survient ensuite, l'ancien fichier est perdu. Si
-  `--input` et `--output` désignent le même fichier, **c'est le fichier source qui est perdu**.
-- Même problème dans `decode` (`src/cli.rs:203-206`).
-- **Correctif :** (a) écrire dans un fichier temporaire du même répertoire, puis faire un `rename`
-  atomique, et ne remplacer qu'en cas de succès complet ; (b) refuser `input == output` (comparer les
-  chemins canonisés) ; (c) écrêter explicitement, **puis vérifier** (voir P0-3) et, en cas d'échec,
-  renvoyer une erreur claire (« signal trop proche de la pleine échelle : réduire le gain de X dB »).
-
-### P0-3 — Aucune vérification après quantification en PCM entier
-- `encode` écrit le WAV sans relire le payload. Les arguments de `docs/ALGORITHMS.md` (« erreur ≈ 4 < Q/2 »)
-  ne valent qu'en l'absence d'écrêtage. Pour la FFT (non normalisée, `src/dsp/fft.rs:129`),
-  l'erreur d'arrondi dans le domaine fréquentiel peut dépasser `Q/2`. Le seul test FFT
-  travaille en `f64` et ne repasse pas par du PCM entier.
-- **Correctif :** dans `encode`, faire en mémoire `extract(stego_pcm)` et comparer le résultat au
-  payload **avant** d'écrire. Le coût est négligeable si l'extraction se limite aux blocs utiles (§3).
-
-### P1-1 — En stéréo, la DCT est appliquée aux échantillons entrelacés L/R
-- `src/cli.rs:135` passe `audio.to_f64_samples()` (entrelacé) à `embed`. Un « bloc de 64
-  échantillons » contient en réalité 32 trames mélangeant les deux canaux. Les coefficients aigus
-  représentent alors l'alternance L/R et non une fréquence. Ce traitement est incohérent du point
-  de vue DSP, et contredit la doc (« blocs de 64 échantillons ») ainsi que AGENTS §6
-  (« tester les deux canaux »).
-- Une conversion stéréo→mono détruit le payload. La mesure « Conversion mono BER 0 » de
-  `docs/ALGORITHMS.md` a été obtenue sur un signal **mono**, où cette conversion ne change rien.
-- **Correctif :** séparer les canaux et insérer canal par canal, dans un ordre documenté. Cela
-  modifie le format, donc la version (voir §4).
-
-### P1-2 — Le décodage d'un fichier sans payload renvoie un message trompeur
-- `src/steganography/embedding.rs:128-154` lit la longueur (sur 32 bits) **avant** de vérifier la
-  signature. Sur un WAV ordinaire, on obtient en général « embedded payload is truncated » au lieu
-  de « aucun payload détecté » (exigence du cahier, `decode`).
-- **Correctif :** décoder les 12 octets d'en-tête et valider signature, version et algorithme,
-  puis seulement la longueur. Dans la CLI, traduire l'erreur en « aucun payload freqveil trouvé ».
-
-### P1-3 — Le module `robustness` convertit silencieusement les erreurs en valeurs par défaut
-- `src/robustness.rs:197` et `:220` utilisent `unwrap_or_default()`, ce que AGENTS §4 interdit
-  explicitement. Une erreur d'extraction devient « 0 bit comparé » ou « BER 1,0 ».
-- Les résultats publiés sont suspects : **trois mesures identiques à 0,3992** (volume ×2, MP3 128 et
-  MP3 64 kbps). Avec un volume ×2, `round(2q)` est toujours pair, donc tous les bits extraits valent 0.
-  Le BER vaut alors exactement la proportion de bits à 1 du payload. Pour le MP3, la même valeur
-  indique probablement une extraction dégénérée : délai de l'encodeur non compensé, ou erreur
-  d'écrêtage dans `src/mp3.rs:111`.
-- **Correctif :** propager les erreurs, comparer le BER au hasard (0,5), compenser le délai MP3 ou
-  le documenter, puis remesurer et corriger le tableau de `docs/ALGORITHMS.md`.
-
-### P1-4 — L'ordre des opérations de `encode` est coûteux et désagréable pour l'utilisateur
-- `src/cli.rs:122-143` : le fichier `--file` est lu entièrement sans limite de taille, le mot de
-  passe est demandé, puis Argon2 est exécuté (19 Mio, environ 0,1 à 0,5 s), et seulement ensuite
-  la capacité est vérifiée.
-- **Correctif :** calculer le besoin à l'avance
-  (`len + 16 + 72 + 16` octets), vérifier la capacité et `fs::metadata(file).len()` **avant** de
-  demander le mot de passe et de chiffrer.
-
-### P2 — Autres défauts
-- `src/analysis.rs:90-96` : un SNR égal à `0.0` quand l'original est silencieux, et une différence
-  de niveau à `0.0` quand un RMS est nul, sont des valeurs inventées. Utiliser `-inf` ou `None`, puis
-  afficher « n/a ».
-- `src/steganography/fft_embedding.rs` réutilise `PayloadAlgorithm::BlockDct` (id 0). Le format
-  attribue donc à la FFT l'identifiant de la DCT.
-- `decode` crée le fichier extrait avec les permissions par défaut (0644). Sous Unix, utiliser 0600
-  pour des données secrètes. Utiliser aussi `create_new` pour supprimer la course entre
-  `exists()` et `fs::write`.
-- `read_password` (`src/cli.rs:319-325`) lit toute l'entrée standard sans limite de taille.
+Legend: **P0** critical (data loss / wrong result), **P1** major, **P2** minor
+/ quality.
 
 ---
 
-## 2. Sécurité
+## 1. Correctness and stability
 
-| Priorité | Constat | Recommandation |
+### P0-1: the capacity counts the final partial block, which does not keep the bits (confirmed by a run: 4133 samples, 495 bytes announced, extraction fails on CRC)
+- `src/steganography/embedding.rs:35-45` and `src/dsp/block.rs:286`
+  (`block_count`, `div_ceil`): a final partial block (padded with zeros) is
+  counted as 63 usable bits.
+- `src/dsp/block.rs:265`: synthesis only rewrites the first `r < 64` samples
+  of that block. At extraction the block is padded with zeros again, which
+  gives other coefficients. The bits embedded in that block are **lost**.
+- Consequence: if a file length is not a multiple of 64, `analyze` announces
+  up to ~7 bytes too many. An `encode` at the limit **succeeds** but `decode`
+  fails. The specification forbids it (§6 Step 6: "never announces a capacity
+  higher than...").
+- Tests miss it: every tested length (4096, 8192) is a multiple of 64. The
+  test `tests/cli_analyze.rs` encodes at the limit but **does not decode**.
+- Same defect in `src/steganography/fft_embedding.rs:29-41`.
+- **Fix:** only count complete blocks (`sample_count / block_size`) for
+  capacity, embedding and extraction. Test: WAV of 4096+37 samples, encode at
+  maximum capacity, then decode.
+
+### P0-2: saturation: loud audio makes the encode fail, and `--force` has already deleted the output
+- `src/audio.rs:188-191`: the documentation promises clamping ("clamped").
+  The code (`:211-215`) **returns an error** `SampleOutOfRange`. Music
+  mastered near 0 dBFS therefore fails with an obscure message ("sample at
+  index N is outside the range").
+- `src/cli.rs:158-160`: with `--force`, the output is deleted **before**
+  embedding and writing (`:162-169`). If an error happens afterwards, the old
+  file is lost. If `--input` and `--output` are the same file, **the source
+  file is lost**.
+- Same problem in `decode` (`src/cli.rs:203-206`).
+- **Fix:** (a) write to a temporary file in the same directory, then
+  `rename` atomically, replacing only on complete success; (b) refuse
+  `input == output` (compare canonical paths); (c) clamp explicitly, **then
+  verify** (see P0-3) and, on failure, return a clear error ("signal too close
+  to full scale: reduce the gain by X dB").
+
+### P0-3: no verification after quantization to integer PCM
+- `encode` writes the WAV without reading the payload back. The arguments of
+  `docs/ALGORITHMS.md` ("error ≈ 4 < Q/2") only hold without clipping. For
+  the FFT (not normalised, `src/dsp/fft.rs:129`), the rounding error in the
+  frequency domain can exceed `Q/2`. The only FFT test works in `f64` and does
+  not go through integer PCM.
+- **Fix:** in `encode`, run `extract(stego_pcm)` in memory and compare the
+  result with the payload **before** writing. The cost is negligible if
+  extraction is limited to the useful blocks (§3).
+
+### P1-1: in stereo, the DCT is applied to the interleaved L/R samples
+- `src/cli.rs:135` passes `audio.to_f64_samples()` (interleaved) to `embed`.
+  A "64-sample block" actually holds 32 frames mixing both channels. The high
+  coefficients then represent the L/R alternation, not a frequency. This is
+  inconsistent from a DSP point of view and contradicts the documentation
+  ("64-sample blocks") and AGENTS §6 ("test both channels").
+- A stereo-to-mono conversion destroys the payload. The "mono conversion BER
+  0" figure of `docs/ALGORITHMS.md` was obtained on a **mono** signal, where
+  that conversion changes nothing.
+- **Fix:** separate the channels and embed channel by channel, in a
+  documented order. This changes the format, hence its version (see §4).
+
+### P1-2: decoding a file without a payload gives a misleading message
+- `src/steganography/embedding.rs:128-154` reads the 32-bit length **before**
+  checking the signature. On an ordinary WAV, the result is usually "embedded
+  payload is truncated" instead of "no payload detected" (requirement of the
+  specification, `decode`).
+- **Fix:** decode the 12 header bytes and check signature, version and
+  algorithm, and only then the length. In the CLI, translate the error into
+  "no freqveil payload found".
+
+### P1-3: the `robustness` module silently turns errors into default values
+- `src/robustness.rs:197` and `:220` use `unwrap_or_default()`, which AGENTS
+  §4 explicitly forbids. An extraction error becomes "0 bits compared" or
+  "BER 1.0".
+- The published results are suspicious: **three identical measurements of
+  0.3992** (volume ×2, MP3 128 and MP3 64 kbps). With a volume of ×2,
+  `round(2q)` is always even, so every extracted bit is 0. The BER is then
+  exactly the proportion of ones in the payload. For MP3, the same value
+  suggests a degenerate extraction: uncompensated encoder delay, or a
+  clipping error in `src/mp3.rs:111`.
+- **Fix:** propagate errors, compare the BER with chance (0.5), compensate or
+  document the MP3 delay, then measure again and fix the table in
+  `docs/ALGORITHMS.md`.
+
+### P1-4: the order of operations in `encode` is costly and unfriendly
+- `src/cli.rs:122-143`: the `--file` file is read entirely without a size
+  limit, the password is asked, then Argon2 runs (19 MiB, about 0.1 to
+  0.5 s), and only then is the capacity checked.
+- **Fix:** compute the need in advance (`len + 16 + 72 + 16` bytes), check the
+  capacity and `fs::metadata(file).len()` **before** asking for the password
+  and encrypting.
+
+### P2: other defects
+- `src/analysis.rs:90-96`: an SNR of `0.0` when the original is silent, and a
+  level difference of `0.0` when an RMS is zero, are invented values. Use
+  `-inf` or `None`, then print "n/a".
+- `src/steganography/fft_embedding.rs` reuses `PayloadAlgorithm::BlockDct`
+  (id 0). The format therefore gives the FFT the DCT identifier.
+- `decode` creates the extracted file with default permissions (0644). On
+  Unix, use 0600 for secret data. Also use `create_new` to remove the race
+  between `exists()` and `fs::write`.
+- `read_password` (`src/cli.rs:319-325`) reads the whole standard input
+  without a size limit.
+
+---
+
+## 2. Security
+
+| Priority | Finding | Recommendation |
 |---|---|---|
-| P1 | Les clés ne sont pas effacées de la mémoire : `password: String`, `key_bytes: [u8;32]` (`src/crypto.rs:121-136`) | Crate `zeroize` (`Zeroizing<String>`, `Zeroizing<[u8;32]>`), et activer la fonctionnalité `zeroize` d'`aes-gcm` et `argon2` |
-| P1 | Pas de confirmation du mot de passe à l'encodage : une faute de frappe rend les données irrécupérables | Demander une seconde saisie avec `--password-prompt` lors de l'`encode` |
-| P1 | Le message transmis par `--message` reste visible dans `ps` et dans l'historique du shell, alors que le cahier l'interdit pour le mot de passe | Ajouter `--message-stdin` ; afficher un avertissement dans l'aide de `--message` |
-| P1 | Présence détectable : la signature `FVTP` en clair est le premier champ inséré, suivie de l'en-tête `FVCR` et des paramètres Argon2 en clair. Toute personne qui lit la parité QIM des premiers coefficients AC peut **confirmer** la présence de données, le CRC-32 faisant office d'oracle | Le documenter dans SECURITY.md dès maintenant. Pour une v2 : supprimer la signature en clair, dériver par HKDF (`hkdf`, primitive standard) une clé de blanchiment et de permutation des positions, et fixer les paramètres Argon2 par version de format |
-| P2 | Un message d'erreur cryptographique peu clair : « AES-256-GCM operation failed » | « mot de passe incorrect ou données altérées », sans distinguer les deux cas (conforme à AGENTS §5) |
-| P2 | Le payload interne `FVTP` (16 octets et un CRC) est redondant, puisque GCM authentifie déjà le contenu | Le supprimer dans la v2, ou y placer des métadonnées utiles (type texte/fichier, nom assaini) |
-| P2 | `cargo audit` et `cargo deny` n'ont jamais été lancés (SECURITY.md le reconnaît) | Les ajouter à la CI |
+| P1 | Keys are not wiped from memory: `password: String`, `key_bytes: [u8;32]` (`src/crypto.rs:121-136`) | `zeroize` crate (`Zeroizing<String>`, `Zeroizing<[u8;32]>`), and enable the `zeroize` feature of `aes-gcm` and `argon2` |
+| P1 | No password confirmation when encoding: a typo makes the data unrecoverable | Ask a second time with `--password-prompt` during `encode` |
+| P1 | The message passed with `--message` is visible in `ps` and in the shell history, while the specification forbids it for the password | Add `--message-stdin`; warn in the help of `--message` |
+| P1 | Detectable presence: the `FVTP` signature in the clear is the first embedded field, followed by the `FVCR` header and the Argon2 parameters in the clear. Anyone who reads the QIM parity of the first AC coefficients can **confirm** that data is present, the CRC-32 acting as an oracle | Document it in SECURITY.md now. For a v2: remove the clear signature, derive with HKDF (`hkdf`, a standard primitive) a whitening and position-permutation key, and fix the Argon2 parameters per format version |
+| P2 | Unclear cryptographic error message: "AES-256-GCM operation failed" | "wrong password or corrupted data", without telling the two apart (as AGENTS §5 requires) |
+| P2 | The inner `FVTP` payload (16 bytes and a CRC) is redundant, since GCM already authenticates the content | Remove it in v2, or put useful metadata in it (text/file type, sanitised name) |
+| P2 | `cargo audit` and `cargo deny` have never been run (SECURITY.md admits it) | Add them to CI |
 
 ---
 
-## 3. Efficacité et mémoire
+## 3. Efficiency and memory
 
-1. **Ne traiter que les blocs utiles (gain le plus important).** `embed` analyse et resynthétise
-   **tout** le fichier, et `extract_bits` (`embedding.rs:106-126`) extrait tous les bits du fichier.
-   Pour 5 min de stéréo à 44,1 kHz (environ 26 M échantillons, 414 000 blocs), un message de 1 Kio
-   n'utilise qu'une vingtaine de blocs. Il suffit de transformer
-   `ceil(bits/63)` blocs et de recopier le reste tel quel. Au décodage, lire 3 blocs pour l'en-tête,
-   puis les blocs nécessaires. Le gain attendu dépasse ×1000 en temps et en mémoire sur les longs
-   fichiers ; il reste à **mesurer** avec `examples/dsp_bench.rs`.
-2. **Pic mémoire ≈ 40 octets par échantillon** : `i32`, copie `f64`, spectre, sortie, poids, puis
-   `i32` de nouveau. Pour 128 M échantillons, la limite de 512 Mio annoncée correspond en réalité à
-   **environ 5 Gio**. Travailler bloc par bloc depuis `&[i32]` (voir point 1) réduit le pic à environ
-   12 octets par échantillon. Il faut aussi corriger la limite annoncée dans le README.
-3. **Les bits sont stockés dans un `Vec<u8>` à raison d'un octet par bit**
-   (`bits.rs`) : les itérer à la volée.
-4. `BlockDct::new` (et donc la planification `rustdct`) est construit 3 fois par `encode`
-   (`embedding_capacity`, `embed`, et `BlockDct::new` dans `analyze`). Calculer la capacité sans
-   planifier la DCT.
-5. **QIM : choisir le point du réseau le plus proche.** `embedding.rs:79-85` fait toujours
-   `q + 1`, ce qui biaise vers le haut et donne une erreur maximale de 1,5 Q. Choisir `q ± 1` selon
-   le signe du résidu ramène l'erreur maximale à **Q** et supprime le biais. Ce changement est
-   **compatible avec le décodeur actuel**, car la parité est inchangée. Même correctif dans
+1. **Only process the useful blocks (largest gain).** `embed` analyses and
+   resynthesises the **whole** file, and `extract_bits`
+   (`embedding.rs:106-126`) extracts every bit of the file. For 5 minutes of
+   stereo at 44.1 kHz (about 26 M samples, 414,000 blocks), a 1 KiB message
+   uses only about twenty blocks. It is enough to transform `ceil(bits/63)`
+   blocks and copy the rest unchanged. When decoding, read 3 blocks for the
+   header, then the needed blocks. The expected gain exceeds ×1000 in time and
+   memory on long files; it remains to be **measured** with
+   `examples/dsp_bench.rs`.
+2. **Memory peak ≈ 40 bytes per sample**: `i32`, `f64` copy, spectrum,
+   output, weights, then `i32` again. For 128 M samples, the announced
+   512 MiB limit actually means **about 5 GiB**. Working block by block from
+   `&[i32]` (see item 1) brings the peak down to about 12 bytes per sample.
+   The limit announced in the README must also be corrected.
+3. **Bits are stored in a `Vec<u8>` with one byte per bit** (`bits.rs`):
+   iterate them on the fly.
+4. `BlockDct::new` (and therefore the `rustdct` planning) is built 3 times per
+   `encode` (`embedding_capacity`, `embed`, and `BlockDct::new` in
+   `analyze`). Compute the capacity without planning the DCT.
+5. **QIM: choose the nearest lattice point.** `embedding.rs:79-85` always
+   uses `q + 1`, which biases upward and gives a maximum error of 1.5 Q.
+   Choosing `q ± 1` according to the sign of the residual brings the maximum
+   error down to **Q** and removes the bias. This change is **compatible
+   with the current decoder**, since the parity is unchanged. Same fix in
    `fft_embedding.rs:80-85`.
-6. Un pas `Q = 16` en valeur absolue n'a pas le même effet selon la profondeur : il est énorme en
-   8 bits (le test 8 bits utilise une amplitude de 50) et négligeable en 24 ou 32 bits. Exprimer Q
-   relativement à la pleine échelle et **le stocker dans l'en-tête** (le cahier §5 exige les
-   « paramètres nécessaires à l'extraction »).
+6. An absolute step `Q = 16` does not have the same effect at every depth: it
+   is huge in 8 bits (the 8-bit test uses an amplitude of 50) and negligible
+   in 24 or 32 bits. Express Q relative to full scale and **store it in the
+   header** (specification §5 requires the "parameters needed for
+   extraction").
 
 ---
 
-## 4. Format embarqué et versionnement
+## 4. Embedded format and versioning
 
-- Le format réellement inséré est **`FVTP(alg=0) { FVCR { FVTP(alg=0) { données } } }`**, soit
-  104 octets de surcharge. `docs/FORMAT.md` ne décrit **pas** cette imbrication et affirme encore
-  « aucune insertion… n'est encore implémentée ».
-- L'en-tête ne contient ni la taille de bloc, ni Q, ni l'ordre des canaux. Les corrections P0-1 et
-  P1-1, ainsi que la normalisation de Q, modifient la disposition des bits. Il faut donc passer
-  le **format à la v2** et garder la lecture de la v1 si des fichiers existent déjà.
-- Il n'existe pas de vrai test de compatibilité : `tests/regression.rs` ré-encode puis décode au
-  lieu de relire un **fichier de référence figé**. Ajouter un WAV de référence v1 de petite
-  taille (généré une fois, déposé dans `tests/fixtures/`, avec son mot de passe de test) et
-  vérifier qu'il se décode toujours.
+- The format actually embedded is
+  **`FVTP(alg=0) { FVCR { FVTP(alg=0) { data } } }`**, that is 104 bytes of
+  overhead. `docs/FORMAT.md` does **not** describe this nesting and still
+  claims "no embedding... is implemented yet".
+- The header holds neither the block size, nor Q, nor the channel order.
+  Fixes P0-1 and P1-1, and the normalisation of Q, change the bit layout. The
+  **format must therefore move to v2**, keeping v1 reading if files already
+  exist.
+- There is no real compatibility test: `tests/regression.rs` re-encodes then
+  decodes instead of reading a **frozen reference file**. Add a small v1
+  reference WAV (generated once, stored in `tests/fixtures/` with its test
+  password) and check that it still decodes.
 
 ---
 
-## 5. Architecture et qualité du code
+## 5. Architecture and code quality
 
-- **La logique métier est dans la CLI** : `src/cli.rs` assemble lui-même le payload, le
-  chiffrement, l'insertion et le calcul de capacité nette, avec les constantes `72` et `16` en dur
-  (`:227-228`). Cela enfreint AGENTS §3. Créer un module `pipeline` dans la bibliothèque, avec
-  `encode_payload(audio, data, password, params) -> PcmAudio`, `decode_payload(...)` et
-  `net_capacity(...)`. `encode` et `analyze` s'appuieraient alors sur **la même fonction**, ce qui
-  garantit leur cohérence, et on pourrait tester le pipeline sans lancer de processus.
-- **Duplication** : `fft_embedding.rs` reprend presque à l'identique `embedding.rs` (même enum
-  d'erreur, même `decode_payload_from_bits`, même comptage des blocs), et `fft.rs` réimplémente
-  `block_count`. Factoriser (un trait `CoefficientCarrier`, ou des fonctions communes).
-- **Erreurs hétérogènes** : `analysis` et `mp3` implémentent `Display` à la main, et `robustness`
-  utilise des `String`. Passer à `thiserror` partout. La CLI renvoie toujours le code de sortie 1 :
-  documenter les codes (1 erreur d'usage ou d'E/S, 2 clap, voire un code distinct pour
-  « payload absent » ou « authentification »).
-- Ajouter `#![forbid(unsafe_code)]` dans `lib.rs` et `main.rs`, ainsi que `#![warn(missing_docs)]`
-  pour l'API publique.
-- `src/steganography/mod.rs:3-6` affirme encore « Encryption … introduced in a later step ».
+- **Business logic lives in the CLI**: `src/cli.rs` itself assembles the
+  payload, the encryption, the embedding and the net capacity computation,
+  with the constants `72` and `16` hard-coded (`:227-228`). This breaks
+  AGENTS §3. Create a `pipeline` module in the library, with
+  `encode_payload(audio, data, password, params) -> PcmAudio`,
+  `decode_payload(...)` and `net_capacity(...)`. `encode` and `analyze` would
+  then rely on **the same function**, which guarantees their consistency, and
+  the pipeline could be tested without spawning a process.
+- **Duplication**: `fft_embedding.rs` almost repeats `embedding.rs` (same
+  error enum, same `decode_payload_from_bits`, same block counting), and
+  `fft.rs` reimplements `block_count`. Factor it out (a `CoefficientCarrier`
+  trait, or shared functions).
+- **Heterogeneous errors**: `analysis` and `mp3` implement `Display` by hand,
+  and `robustness` uses `String`. Use `thiserror` everywhere. The CLI always
+  exits with code 1: document the codes (1 usage or I/O error, 2 clap,
+  possibly a distinct code for "missing payload" or "authentication").
+- Add `#![forbid(unsafe_code)]` to `lib.rs` and `main.rs`, and
+  `#![warn(missing_docs)]` for the public API.
+- `src/steganography/mod.rs:3-6` still says "Encryption ... introduced in a
+  later step".
 
 ---
 
 ## 6. Tests
 
-Manques par rapport à AGENTS §7 et au cahier §12 :
-- longueurs **non multiples de 64** (P0-1) ; encodage **puis décodage** à capacité maximale ;
-- encodage et décodage en CLI sur du **stéréo**, du 24 et du 32 bits ; audio **à pleine échelle** (P0-2) ;
-- altération du WAV stéganographié (inversion d'un coefficient) détectée en CLI ;
-- WAV sans payload : vérifier le message d'erreur ;
-- `--force` avec `input == output` : la source doit être conservée ;
-- fichier de référence v1 (§4) ;
-- tests par propriétés (`proptest`, en dépendance de dev) pour `TestPayload::decode`, `bits`,
-  `crypto::decrypt` ; une cible `cargo-fuzz` pour le décodage du payload et la lecture WAV ;
-- **les doctests ne sont pas exécutés** : `cargo test --all-targets` les exclut. Ajouter
-  `cargo test --doc` à la CI (`src/dsp/mod.rs` contient un exemple) ;
-- les tests écrivent dans `temp_dir()` avec un nettoyage manuel, si bien qu'un test qui panique
-  laisse des fichiers. Utiliser `tempfile` (dépendance de dev).
+Missing compared with AGENTS §7 and specification §12:
+- lengths **not multiple of 64** (P0-1); encode **then decode** at maximum
+  capacity;
+- CLI encode and decode on **stereo**, 24 and 32 bits; **full-scale** audio
+  (P0-2);
+- modification of the stego WAV (one flipped coefficient) detected by the CLI;
+- WAV without payload: check the error message;
+- `--force` with `input == output`: the source must be kept;
+- v1 reference file (§4);
+- property-based tests (`proptest`, as a dev dependency) for
+  `TestPayload::decode`, `bits`, `crypto::decrypt`; a `cargo-fuzz` target for
+  payload decoding and WAV reading;
+- **doctests are not run**: `cargo test --all-targets` excludes them. Add
+  `cargo test --doc` to CI (`src/dsp/mod.rs` has an example);
+- tests write to `temp_dir()` with manual cleanup, so a panicking test leaves
+  files behind. Use `tempfile` (dev dependency).
 
 ---
 
-## 7. Dépendances, chaîne d'outils, CI
+## 7. Dependencies, toolchain, CI
 
-- `rust-toolchain.toml` utilise `stable` sans version fixe, et `Cargo.toml` n'a pas de
-  `rust-version`. Or le code utilise `as_chunks` (Rust 1.88) et `is_multiple_of` (Rust 1.87).
-  Déclarer `rust-version = "1.88"` et figer la version de la toolchain, pour qu'une nouvelle lint
-  Clippy ne casse pas la CI à l'improviste.
-- Les versions sont incohérentes : la plupart sont figées avec `=`, mais `clap = "4.5"` et
-  `thiserror = "2.0"` ne le sont pas. Choisir une politique (le `Cargo.lock` suffit pour un binaire)
-  et la documenter.
-- `rusty_mp3` est une crate peu répandue, utile uniquement au laboratoire de robustesse. La placer
-  derrière une fonctionnalité Cargo optionnelle `mp3` réduit la surface d'exposition et le temps de
-  compilation de la CLI.
-- CI : ajouter `cargo test --doc`, `cargo audit` (ou `cargo deny check`), un job MSRV et
-  `Swatinem/rust-cache`.
-- Profil release : ajouter `lto = "thin"` et `codegen-units = 1` **après mesure**.
+- `rust-toolchain.toml` uses `stable` without a fixed version, and
+  `Cargo.toml` has no `rust-version`. Yet the code uses `as_chunks`
+  (Rust 1.88) and `is_multiple_of` (Rust 1.87). Declare `rust-version` and
+  pin the toolchain version, so that a new Clippy lint does not break CI
+  unexpectedly.
+- Versions are inconsistent: most are pinned with `=`, but `clap = "4.5"` and
+  `thiserror = "2.0"` are not. Choose a policy (`Cargo.lock` is enough for a
+  binary) and document it.
+- `rusty_mp3` is a little-used crate, only useful to the robustness
+  laboratory. Putting it behind an optional `mp3` Cargo feature reduces the
+  exposure and the CLI build time.
+- CI: add `cargo test --doc`, `cargo audit` (or `cargo deny check`), an MSRV
+  job and `Swatinem/rust-cache`.
+- Release profile: add `lto = "thin"` and `codegen-units = 1` **after
+  measuring**.
 
 ---
 
-## 8. Documentation : contradictions avec le code
+## 8. Documentation contradicting the code
 
-| Fichier | Affirmation fausse ou dépassée |
+| File | False or outdated statement |
 |---|---|
-| README.md:108-109 | « Le conteneur n'est pas encore relié au payload ni à la stéganographie » |
-| README.md:66 | « existentes » (faute) ; la limite de 512 Mio est trompeuse (§3.2) |
-| docs/SECURITY.md:64-66 | « pas encore relié… Aucun mot de passe n'est demandé » |
-| docs/FORMAT.md:5-9 | « Aucune insertion… n'est encore implémentée » ; l'imbrication réelle n'est pas décrite |
-| docs/ARCHITECTURE.md:7,20 | annonce « six modules » mais en liste sept ; « analyse non reliée à la CLI » alors que `compare` existe |
-| docs/ALGORITHMS.md:169-193 | mesures de robustesse douteuses (P1-3), « mono » mesuré sur un signal mono |
-| src/audio.rs:188-191 | la doc annonce « clamped » alors que le code renvoie une erreur |
-| CHANGELOG.md | « 1.0.0 stabilisée » alors que le format n'a pas de paramètres et contient P0-1 |
+| README.md:108-109 | "The container is not yet connected to the payload or the steganography" |
+| README.md:66 | typo; the 512 MiB limit is misleading (§3.2) |
+| docs/SECURITY.md:64-66 | "not yet connected... No password is asked" |
+| docs/FORMAT.md:5-9 | "No embedding... is implemented yet"; the real nesting is not described |
+| docs/ARCHITECTURE.md:7,20 | announces "six modules" but lists seven; "analysis not connected to the CLI" while `compare` exists |
+| docs/ALGORITHMS.md:169-193 | doubtful robustness measurements (P1-3), "mono" measured on a mono signal |
+| src/audio.rs:188-191 | the documentation says "clamped" while the code returns an error |
+| CHANGELOG.md | "1.0.0 stabilised" while the format has no parameters and contains P0-1 |
 
-Le `analyze` affiche « practical capacity » égale à la capacité nette, sans mesure réelle, et deux
-lignes « format overhead: 16 bytes » ambiguës. Le cahier §8 demande de distinguer les capacités
-théorique, pratique et nette.
+`analyze` prints a "practical capacity" equal to the net capacity, without a
+real measurement, and two ambiguous "format overhead: 16 bytes" lines. The
+specification §8 asks to distinguish theoretical, practical and net
+capacities.
 
 ---
 
-## 9. Plan de remédiation proposé (par lots)
+## 9. Proposed remediation plan (by lot)
 
-**Lot A — Correction critique, sans changement de format** (P0-2, P0-3, P1-2, P1-4, QIM au plus
-proche, docs)
-- Écriture atomique dans un fichier temporaire suivie d'un `rename`, refus de `input == output`,
-  `create_new` et permissions 0600 pour `decode`. Fichiers : `src/cli.rs`, `src/audio.rs`.
-- Vérification de l'extraction en mémoire avant écriture ; écrêtage explicite et message clair.
-- Signature validée avant la longueur ; message « aucun payload ».
-- Contrôle de la capacité avant le mot de passe et avant Argon2.
-- QIM `q ± 1` au plus proche (`embedding.rs`, `fft_embedding.rs`), compatible avec le décodeur v1.
-- Corrections documentaires du §8.
+**Lot A: critical fixes, no format change** (P0-2, P0-3, P1-2, P1-4, nearest
+QIM, documentation)
+- Atomic write to a temporary file followed by `rename`, refusal of
+  `input == output`, `create_new` and 0600 permissions for `decode`. Files:
+  `src/cli.rs`, `src/audio.rs`.
+- In-memory extraction check before writing; explicit clamping and a clear
+  message.
+- Signature checked before the length; "no payload" message.
+- Capacity checked before the password and before Argon2.
+- Nearest `q ± 1` QIM (`embedding.rs`, `fft_embedding.rs`), compatible with
+  the v1 decoder.
+- Documentation fixes of §8.
 
-**Lot B — Format v2** (P0-1, P1-1, §4, §3.6, et la sécurité si on le souhaite)
-- Uniquement des blocs complets, séparation des canaux, Q relatif stocké dans l'en-tête,
-  identifiant d'algorithme distinct pour la FFT, suppression du FVTP interne. Lecture de la v1
-  conservée. Fichiers : `src/steganography/*`, `docs/FORMAT.md`, `docs/ALGORITHMS.md`.
-- Nouveau module `src/pipeline.rs`, utilisé par `encode`, `decode` et `analyze`.
+**Lot B: format v2** (P0-1, P1-1, §4, §3.6, and security if wanted)
+- Complete blocks only, separate channels, relative Q stored in the header,
+  distinct algorithm id for the FFT, inner FVTP removed. v1 reading kept.
+  Files: `src/steganography/*`, `docs/FORMAT.md`, `docs/ALGORITHMS.md`.
+- New `src/pipeline.rs` module, used by `encode`, `decode` and `analyze`.
 
-**Lot C — Performance** (§3.1 à 3.4) : traitement limité aux blocs utiles, travail direct depuis
-`&[i32]`, mesures avant/après avec `examples/dsp_bench.rs`.
+**Lot C: performance** (§3.1 to 3.4): processing limited to the useful
+blocks, working directly from `&[i32]`, before/after measurements with
+`examples/dsp_bench.rs`.
 
-**Lot D — Durcissement** : `zeroize`, confirmation du mot de passe, `--message-stdin`, `thiserror`
-partout, `forbid(unsafe_code)`, fonctionnalité `mp3` optionnelle, CI (doctests, audit, MSRV),
-`tempfile`, `proptest`, fichier de référence.
+**Lot D: hardening**: `zeroize`, password confirmation, `--message-stdin`,
+`thiserror` everywhere, `forbid(unsafe_code)`, optional `mp3` feature, CI
+(doctests, audit, MSRV), `tempfile`, `proptest`, reference file.
 
-**Lot E — Robustesse** : corriger `robustness.rs` (P1-3), compenser le délai MP3, ajouter un test
-de stéréo vers mono sur un signal stéréo, remesurer et republier le tableau.
+**Lot E: robustness**: fix `robustness.rs` (P1-3), compensate the MP3 delay,
+add a stereo-to-mono test on a stereo signal, measure again and publish the
+table again.
 
-## Vérification (pour chaque lot)
+## Verification (for each lot)
 
 ```sh
 cargo fmt --all -- --check
@@ -319,7 +362,8 @@ cargo test --all-targets && cargo test --doc
 cargo build --release
 cargo run --release --example robustness   # lot E
 ```
-Scénarios manuels : WAV de 4096+37 échantillons encodé à capacité maximale puis décodé ; WAV
-stéréo 24 bits ; WAV à pleine échelle ; `encode --force` avec `-i x.wav -o x.wav`, la source devant
-rester intacte ; `decode` sur un WAV vierge, avec le message « aucun payload ».
 
+Manual scenarios: WAV of 4096+37 samples encoded at maximum capacity then
+decoded; 24-bit stereo WAV; full-scale WAV; `encode --force` with
+`-i x.wav -o x.wav`, the source staying intact; `decode` on a plain WAV, with
+the "no payload" message.

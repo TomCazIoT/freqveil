@@ -1,190 +1,274 @@
-# freqveil
+# freqveil: audio steganography in Rust (hide encrypted data in WAV files)
 
-`freqveil` est un outil expérimental en ligne de commande consacré à la
-stéganographie audio. Le dépôt contient une CLI avec les commandes `encode`
-et `decode`, une bibliothèque de lecture/écriture WAV PCM entier, un
-laboratoire DSP à base de DCT par blocs et un conteneur chiffré
-Argon2id/AES-256-GCM. Le payload de test est inséré dans les coefficients DCT
-et chiffré avant insertion.
+[![Rust 1.89+](https://img.shields.io/badge/rust-1.89%2B-orange)](Cargo.toml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-## Prérequis
+**freqveil** is an open-source **audio steganography** tool and Rust library:
+it **hides a message or a file inside a WAV audio file**, extracts it again
+with a password, reports how much data a file can hold and measures the
+audio distortion and robustness of the result. The hidden data is
+**encrypted with AES-256-GCM** (key derived by **Argon2id**) and embedded by
+**quantization index modulation (QIM)** in the **DCT coefficients** of the
+audio signal.
 
-- Rust stable, avec Cargo, rustfmt et Clippy
+It is an experimental laboratory for learning and research, not a promise of
+undetectable communication: see [Known limitations](#known-limitations).
 
-## Utilisation actuelle
+> New to digital audio, the DCT, QIM or authenticated encryption?
+> [`docs/GUIDE.md`](docs/GUIDE.md) explains every step from scratch, with
+> worked numbers.
 
-```sh
-cargo run -- --help
-cargo run -- --version
-```
+## Features
 
-Encodage :
+- Hide text, standard input or any binary file in a **WAV PCM** file (mono or
+  stereo, 8, 16, 24 or 32 bits, any sample rate).
+- **Password-based encryption**: Argon2id key derivation, AES-256-GCM
+  authenticated encryption, random salt and nonce, authenticated header.
+- **Frequency-domain embedding**: QIM on the AC coefficients of an
+  orthonormal block DCT, channel by channel, with a step relative to full
+  scale.
+- **Exact capacity report** (`analyze`) that matches what `encode` accepts.
+- **Distortion metrics** (`compare`): MSE, SNR, level difference, maximum
+  error.
+- **Robustness laboratory**: bit error rate after volume change, noise,
+  requantization, cropping, resampling, stereo/mono conversion and MP3.
+- Safe by design: the payload is verified before writing, existing files are
+  never lost, secrets are wiped from memory, no `unsafe` code, works offline.
 
-```sh
-cargo run -- encode \
-  --input musique.wav \
-  --output secret.wav \
-  --message "Rendez-vous à 22h" \
-  --password-prompt
-```
+## Requirements
 
-Pour un fichier :
-
-```sh
-cargo run -- encode \
-  --input musique.wav \
-  --output secret.wav \
-  --file document.pdf \
-  --password-prompt
-```
-
-Pour lire les données sur l'entrée standard, octet pour octet (un saut de ligne
-final est conservé, d'où `printf` plutôt que `echo`) :
-
-```sh
-printf 'Rendez-vous à 22h' | cargo run -- encode \
-  --input musique.wav \
-  --output secret.wav \
-  --message-stdin \
-  --password-prompt
-```
-
-`--message-stdin` exige `--password-prompt` (l'entrée standard porte déjà les
-données) et refuse un contenu plus grand que la capacité au lieu de le tronquer.
-`--message` reste disponible, mais son texte est visible par les autres
-utilisateurs locaux (`ps`) et conservé dans l'historique du shell : préférer
-`--message-stdin` ou `--file` pour un secret.
-
-Décodage :
-
-```sh
-cargo run -- decode \
-  --input secret.wav \
-  --output extrait.bin \
-  --password-prompt
-```
-
-Analyse de capacité :
-
-```sh
-cargo run -- analyze --input musique.wav
-```
-
-Comparaison de deux fichiers :
-
-```sh
-cargo run -- compare \
-  --original musique.wav \
-  --modified secret.wav
-```
-
-Le mot de passe est saisi masqué ou lu depuis l'entrée standard avec
-`--password-stdin` (sauts de ligne finaux retirés). Il n'est jamais passé en
-argument de commande. À l'encodage, `--password-prompt` demande le mot de passe
-deux fois et s'arrête sans rien écrire si les saisies diffèrent. Le mot de passe,
-la clé dérivée et les données lues sont effacés de la mémoire après usage
-(`zeroize`), dans les limites décrites dans `docs/SECURITY.md`. Les sorties
-existantes ne sont pas écrasées sans `--force`. L'écriture passe par un
-fichier temporaire mis en place seulement en cas de succès : un échec ne détruit
-jamais un fichier existant. Une sortie identique à l'entrée est refusée. Avant
-d'écrire, `encode` vérifie que le payload se ré-extrait des échantillons PCM. Un
-signal trop proche de la pleine échelle (écrêtage) est refusé, avec la réduction
-de niveau à appliquer. `decode` signale l'absence de payload avant de demander
-le mot de passe et crée le fichier extrait en mode `0600` sous Unix. Les diagnostics vont sur
-stderr ; les données extraites sont écrites dans le fichier indiqué par
-`--output`.
-
-L'API Rust `freqveil::audio::PcmAudio` lit et écrit les WAV PCM entiers
-mono/stéréo de 8, 16, 24 ou 32 bits. Les échantillons sont conservés sans
-conversion numérique. Les WAV IEEE float et les autres nombres de canaux
-sont refusés. Les échantillons lus sont limités à 512 Mio en `i32`. `encode` ne
-transforme que les blocs qui portent le payload et garde une copie `i32` du
-signal : le pic mémoire est d'environ deux fois la taille des échantillons.
-`decode` n'analyse que les blocs de l'en-tête et du payload. La lecture WAV
-reste entièrement en mémoire, sans streaming. L'écriture refuse
-d'écraser un fichier existant.
-
-L'API Rust `freqveil::dsp` fournit une DCT-II/III orthonormée et une
-transformée par blocs avec fenêtre rectangulaire ou sinus à 50 % de
-recouvrement. La synthèse conserve la longueur d'entrée et l'énergie à
-l'erreur flottante près. Les conventions mathématiques, les paramètres et les
-erreurs mesurées sont documentés dans `docs/ALGORITHMS.md`. Pour reproduire la
-mesure d'erreur :
-
-```sh
-cargo run --release --example dsp_error
-```
-
-L'API Rust `freqveil::pipeline` assemble la chaîne complète utilisée par la CLI.
-Elle écrit le format embarqué **v2** : canaux traités séparément, pas de
-quantification relatif à la pleine échelle (16 en 16 bits, 4096 en 24 bits) et
-paramètres enregistrés dans l'en-tête. Elle relit aussi les fichiers v1. Un
-fichier v2 en 24 bits reste décodable après conversion en 16 bits.
-
-L'API Rust `freqveil::steganography` fournit le format du payload de test
-versionné (`FVTP`), la conversion octets/bits MSB-first, le calcul de capacité
-et l'insertion/extraction QIM dans les coefficients DCT ou FFT, avec le pas
-`Q = 16`. Le format inclut un CRC-32 de détection de corruption, pas une
-authentification cryptographique. L'extraction suppose le même alignement et la
-même configuration que l'insertion. Voir `docs/FORMAT.md` et
-`docs/ALGORITHMS.md`.
-
-L'API Rust `freqveil::mp3` encode et décode le MP3 via `rusty_mp3` pour les
-études de robustesse. Elle n'est compilée qu'avec la feature Cargo `mp3`,
-désactivée par défaut : la CLI ne lit ni n'écrit de MP3. Voir
-`docs/ALGORITHMS.md`.
-
-Pour mesurer les performances du pipeline (signal stéréo de 5 minutes en
-mémoire) :
-
-```sh
-cargo run --release --example pipeline_bench
-```
-
-Pour mesurer la robustesse synthétique :
-
-```sh
-cargo run --release --example robustness                  # sans MP3
-cargo run --release --example robustness --features mp3   # avec MP3
-```
-
-L'API Rust `freqveil::crypto` fournit un conteneur chiffré Argon2id/AES-256-GCM
-avec sel et nonce aléatoires, paramètres bornés et authentification de
-l'en-tête. Les vecteurs connus Argon2id et AES-256-GCM sont vérifiés par les
-tests. Voir `docs/SECURITY.md` et `docs/FORMAT.md`. Les commandes `encode` et
-`decode` insèrent ce conteneur dans le signal (structure décrite dans
-`docs/FORMAT.md`).
+- Rust 1.89 or newer (`rust-version` in `Cargo.toml`, checked by CI), with
+  Cargo, rustfmt and Clippy.
+- No network access is needed at run time.
 
 ## Installation
 
-Rust 1.89 ou plus récent est requis (`rust-version` dans `Cargo.toml`, vérifié
-par la CI).
-
 ```sh
+git clone https://github.com/TomCazIoT/freqveil.git
+cd freqveil
 cargo build --release
 ./target/release/freqveil --version
 ```
 
-Ou installation locale :
+Or install the binary locally:
 
 ```sh
 cargo install --path .
 freqveil --version
 ```
 
-## Limites connues
+## Quick start: hide a message in a WAV file
 
-- Aucun profil mesuré n'est défini.
-- La QIM à pas fixe n'est pas robuste à l'échelle, au rééchantillonnage ni
-  au recadrage.
-- La compression MP3 n'est pas supportée par `encode`/`decode`.
-- Les métriques de qualité mesurent l'erreur d'échantillon, pas la perception.
-- Aucun traitement audio par blocs en streaming.
-- La présence d'un payload est détectable par qui connaît l'algorithme
-  (signature en clair). Voir `docs/SECURITY.md`.
-- Un audit complet et le plan de remédiation sont dans `docs/AUDIT.md`.
+```sh
+# 1. How much can this file hold?
+freqveil analyze -i music.wav
 
-## Contrôles qualité
+# 2. Hide a message (the password is asked twice)
+printf 'Meet at 10pm' | freqveil encode -i music.wav -o secret.wav \
+  --message-stdin --password-prompt
+
+# 3. Measure the distortion
+freqveil compare --original music.wav --modified secret.wav
+
+# 4. Extract the message
+freqveil decode -i secret.wav -o message.txt --password-prompt
+```
+
+## Usage
+
+```sh
+freqveil --help
+freqveil <command> --help
+```
+
+### Hide data: `encode`
+
+```sh
+# A short text (visible in `ps` and the shell history: avoid for secrets)
+freqveil encode -i music.wav -o secret.wav --message "Meet at 10pm" --password-prompt
+
+# A file
+freqveil encode -i music.wav -o secret.wav --file document.pdf --password-prompt
+
+# Standard input, byte for byte (`printf` rather than `echo`: a trailing
+# newline would be hidden too)
+printf 'Meet at 10pm' | freqveil encode -i music.wav -o secret.wav \
+  --message-stdin --password-prompt
+```
+
+Exactly one data source is required: `--message`, `--file` or
+`--message-stdin`. `--message-stdin` requires `--password-prompt`, since
+standard input already carries the data. Data that does not fit is refused,
+never truncated.
+
+### Extract data: `decode`
+
+```sh
+freqveil decode -i secret.wav -o extracted.bin --password-prompt
+```
+
+### Capacity: `analyze`
+
+```sh
+freqveil analyze -i music.wav
+```
+
+For example, a 3-second stereo 16-bit file at 44.1 kHz holds 32,463 bytes of
+user data: 260,442 coefficient bits, minus 92 bytes of format overhead.
+
+### Distortion: `compare`
+
+```sh
+freqveil compare --original music.wav --modified secret.wav
+```
+
+It prints the RMS levels, the MSE, the SNR and the maximum absolute sample
+error. These are sample-error metrics, not a measure of perceived quality.
+
+### Options
+
+| Option | Commands | Meaning |
+| --- | --- | --- |
+| `-i`, `--input` | all but `compare` | Input WAV file |
+| `-o`, `--output` | `encode`, `decode` | Output file |
+| `--message <TEXT>` | `encode` | Text to hide |
+| `--file <PATH>` | `encode` | File whose bytes are hidden |
+| `--message-stdin` | `encode` | Data read from standard input |
+| `--password-prompt` | `encode`, `decode` | Masked password prompt (asked twice by `encode`) |
+| `--password-stdin` | `encode`, `decode` | Password read from standard input, trailing newlines removed, at most 4096 bytes |
+| `--force` | `encode`, `decode` | Replace an existing output file |
+| `--original`, `--modified` | `compare` | The two files to compare |
+
+### Behaviour
+
+- The password is never a command-line argument, and it must not be empty.
+- An existing output is never overwritten without `--force`. Results are
+  written to a temporary file in the destination directory and moved into
+  place only after complete success, so a failure never destroys an existing
+  file. An output equal to the input is refused, even with `--force`.
+- Before writing, `encode` checks that the payload can be read back from the
+  integer PCM samples. A signal too close to full scale (clipping) is refused,
+  with the level reduction to apply.
+- `decode` reports a missing payload before asking for the password, and
+  creates the extracted file with mode `0600` on Unix.
+- The password, the derived key and the data handled by the CLI are wiped from
+  memory after use (`zeroize`), within the limits listed in
+  [`docs/SECURITY.md`](docs/SECURITY.md).
+- Diagnostics go to standard error. `analyze` and `compare` print their
+  results on standard output; `decode` writes the data to `--output` only.
+
+### Exit codes
+
+| Code | Meaning |
+| ---: | --- |
+| 0 | Success |
+| 1 | Error (input/output, format, capacity, password, missing payload...) |
+| 2 | Invalid command line (reported by `clap`) |
+
+## Supported audio
+
+- WAV PCM integer, mono or stereo, 8, 16, 24 or 32 bits, any sample rate.
+- IEEE float WAV and more than two channels are refused.
+- The whole file is read into memory (no streaming); samples are limited to
+  512 MiB as `i32`. `encode` peaks at about twice the sample size.
+- MP3 is not supported by the CLI.
+
+## Rust library
+
+The crate is also a library; the CLI is a thin layer on top of it.
+
+| Module | Role |
+| --- | --- |
+| `freqveil::audio` | `PcmAudio`: WAV PCM reading and writing, samples kept as integers |
+| `freqveil::dsp` | Orthonormal DCT-II/III, block transform (rectangular or sine window), block FFT |
+| `freqveil::steganography` | Bit packing, frames (`FVTP`), QIM embedding and extraction, capacity |
+| `freqveil::crypto` | Encrypted container `FVCR` (Argon2id + AES-256-GCM) |
+| `freqveil::pipeline` | The complete format v2 chain used by the CLI |
+| `freqveil::analysis` | Signal comparison metrics |
+| `freqveil::robustness` | Audio transforms and bit error rate measurements |
+| `freqveil::mp3` | MP3 round trip for the robustness laboratory (Cargo feature `mp3`) |
+
+The `mp3` feature is disabled by default: `rusty_mp3` is compiled only on
+request (`--features mp3`), because the CLI never reads or writes MP3.
+
+## Examples and measurements
+
+```sh
+cargo run --release --example dsp_error                     # DCT round-trip error
+cargo run --release --example pipeline_bench                # pipeline speed, 5-minute stereo signal
+cargo run --release --example robustness                    # robustness without MP3
+cargo run --release --example robustness --features mp3     # robustness with MP3
+```
+
+Measured results are recorded in [`docs/ALGORITHMS.md`](docs/ALGORITHMS.md).
+
+## FAQ
+
+### How do I hide a secret message in an audio file?
+
+Run `freqveil encode` on a WAV file with `--message-stdin` or `--file` and a
+password. The output WAV differs only slightly from the input (SNR of about
+80 dB measured on a 3-second test signal with a 12-byte message; audibility
+has not been measured). `freqveil decode` with the same password gives the
+message back. See [Quick start](#quick-start-hide-a-message-in-a-wav-file).
+
+### Is the hidden message encrypted?
+
+Yes. The data is encrypted with AES-256-GCM before it is embedded, with a key
+derived from your password by Argon2id. A wrong password and a modified file
+produce the same error, and no partial data is ever returned.
+
+### Can someone tell that a file contains hidden data?
+
+Yes, if they know `freqveil`: the frame signature is stored in the clear. The
+content stays confidential, but its presence is not hidden. See
+[`docs/SECURITY.md`](docs/SECURITY.md).
+
+### Does the hidden data survive MP3 compression or a volume change?
+
+No. This was measured: with the current fixed-step QIM, MP3, volume changes,
+resampling, cropping and stereo-to-mono conversion all destroy the payload.
+Very small noise (±1) and cutting the end of the file are survived. See
+[`docs/ALGORITHMS.md`](docs/ALGORITHMS.md).
+
+### How much data can a WAV file hold?
+
+About 63 bits per 64 samples per channel, minus 92 bytes of overhead: roughly
+10.6 KiB per second of 44.1 kHz stereo audio. `freqveil analyze` gives the
+exact value for a file.
+
+### Why WAV and not MP3?
+
+Steganography in the frequency domain needs exact samples. WAV PCM is
+lossless; MP3 changes the signal and, as measured, erases the payload.
+
+## Known limitations
+
+- The presence of a payload can be detected by anyone who knows `freqveil`
+  (the frame signature is not hidden). Encryption protects the content, not
+  the fact that something is hidden.
+- Fixed-step QIM does not survive a volume change, resampling, cropping the
+  start of the file, a stereo-to-mono down-mix or MP3 compression (measured).
+- No error-correcting code: a single wrong bit makes decoding fail.
+- No synchronisation search: the payload must start at the first sample.
+- No quality/robustness profiles are defined.
+- Quality metrics measure sample error, not perception.
+- No guarantee of invisibility or of resistance to steganalysis.
+
+## Documentation
+
+| Document | Content |
+| --- | --- |
+| [`docs/GUIDE.md`](docs/GUIDE.md) | Detailed explanation of everything, for students |
+| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Modules, data flow, design decisions |
+| [`docs/FORMAT.md`](docs/FORMAT.md) | Embedded binary format, versions, compatibility |
+| [`docs/ALGORITHMS.md`](docs/ALGORITHMS.md) | Mathematics, parameters and measurements |
+| [`docs/SECURITY.md`](docs/SECURITY.md) | Threat model, cryptography, limits |
+| [`docs/AUDIT.md`](docs/AUDIT.md) | Code audit and remediation status |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | Workflow and quality commands |
+| [`CHANGELOG.md`](CHANGELOG.md) | Notable changes |
+
+## Quality checks
 
 ```sh
 cargo fmt --all -- --check
@@ -196,12 +280,16 @@ cargo build --release
 cargo audit
 ```
 
-Ces contrôles sont également exécutés par GitHub Actions lors des push et
-pull requests.
+GitHub Actions runs these checks on every push and pull request, plus a
+minimum Rust version job (1.89).
 
-## Feuille de route
+## Status
 
-Le projet est stabilisé en version 1.0.0. Les travaux futurs incluent les
-profils mesurés, la robustesse à la compression avec pertes et les algorithmes
-alternatifs. La stéganographie ne garantit ni l'invisibilité ni la résistance
-à toutes les analyses ou transformations.
+The crate version is 1.0.0. The embedded format moved to version 2 after that
+release (see `CHANGELOG.md`); version 1 files are still decoded. Future work
+includes measured profiles, error correction, synchronisation and robustness
+to lossy compression.
+
+## License
+
+MIT, see [`LICENSE`](LICENSE).

@@ -1,28 +1,28 @@
-# Contribuer
+# Contributing
 
-## Environnement
+## Environment
 
-Utiliser Rust stable. Le fichier `rust-toolchain.toml` sélectionne les
-composants rustfmt et Clippy. La version minimale prise en charge est Rust 1.89
-(`rust-version`, imposée par `aes` 0.9) ; le job CI `msrv` la vérifie avec
+Use stable Rust. `rust-toolchain.toml` selects the rustfmt and Clippy
+components. The minimum supported version is Rust 1.89 (`rust-version`,
+imposed by `aes` 0.9); the `msrv` CI job checks it with
 `cargo +1.89 test --all-targets --all-features --locked`.
 
-Le code `unsafe` est interdit pour toutes les cibles (`[lints.rust]` dans
-`Cargo.toml`). La feature `mp3` (désactivée par défaut) compile le module MP3
-du laboratoire de robustesse.
+`unsafe` code is forbidden for every target (`[lints.rust]` in `Cargo.toml`).
+The `mp3` feature (disabled by default) builds the MP3 module of the
+robustness laboratory.
 
-## Avant une modification
+## Before a change
 
-- Lire `AGENTS.md` et les documents pertinents dans `docs/`.
-- Garder séparés CLI, domaine, audio, DSP, stéganographie, cryptographie et
-  analyse; ne créer un module que lorsqu'il a une responsabilité réelle.
-- Justifier toute nouvelle dépendance et vérifier sa maintenance, sa licence
-  et son périmètre. Conserver `Cargo.lock` dans le dépôt.
-- Ne pas présenter une fonctionnalité planifiée comme implémentée.
+- Read `AGENTS.md` and the relevant documents in `docs/`.
+- Keep the CLI, domain, audio, DSP, steganography, cryptography and analysis
+  separate; only create a module when it has a real responsibility.
+- Justify every new dependency and check its maintenance, licence and scope.
+  Keep `Cargo.lock` in the repository.
+- Never document a planned feature as if it were available.
 
 ## Validation
 
-Exécuter avant de proposer un changement:
+Run before proposing a change:
 
 ```sh
 cargo fmt --all -- --check
@@ -34,28 +34,41 @@ cargo build --release
 cargo audit
 ```
 
-`cargo test --all-targets` n'exécute pas les tests de documentation, d'où la
-commande `--doc` séparée. `cargo audit` s'installe avec
+`cargo test --all-targets` does not run documentation tests, hence the
+separate `--doc` command. Install `cargo audit` with
 `cargo install cargo-audit --locked`.
 
-Les tests créent leurs fichiers dans des répertoires `tempfile`, supprimés même
-si le test panique. Les analyseurs de données non fiables (`TestPayload`,
-`EmbeddedFrame`, `crypto::decrypt`, bits) ont des tests par propriétés
-(`tests/properties.rs`, `proptest`).
+Tests create their files in `tempfile` directories, removed even when a test
+panics. The parsers of untrusted data (`TestPayload`, `EmbeddedFrame`,
+`crypto::decrypt`, bits) have property-based tests (`tests/properties.rs`,
+`proptest`).
 
-### Vérification manuelle avec un terminal
+### Manual check with a terminal
 
-Les tests automatiques n'ont pas de terminal : `--password-prompt` n'y est pas
-exercé. Avant une livraison qui touche la saisie du mot de passe, vérifier à la
-main :
+Automated tests have no terminal, so `--password-prompt` is not exercised
+there. Before a release that touches password input, check by hand:
 
 ```sh
 printf 'secret' | freqveil encode -i in.wav -o out.wav --message-stdin --password-prompt
-# saisir deux mots de passe différents : erreur, out.wav absent
-# saisir deux fois le même : succès
-freqveil decode -i out.wav -o dec.bin --password-prompt   # une seule saisie
+# type two different passwords: error, out.wav absent
+# type the same one twice: success
+freqveil decode -i out.wav -o dec.bin --password-prompt   # asked once
 cmp dec.bin <(printf 'secret')
 ```
 
-Mettre à jour la documentation concernée et ajouter des tests adaptés au
-comportement livré.
+## Documentation
+
+The documentation is written in English. Update the relevant documents with
+every behaviour change:
+
+- `README.md`: commands, options, exit codes, limitations;
+- `docs/GUIDE.md`: explanations for newcomers, when a concept or a number
+  changes;
+- `docs/FORMAT.md`: any change to the embedded format (and its version);
+- `docs/ALGORITHMS.md`: algorithms, parameters and measurements;
+- `docs/SECURITY.md`: any security-relevant change;
+- `docs/ARCHITECTURE.md`: modules and data flow;
+- `CHANGELOG.md`: notable changes.
+
+Measured values must say how they were measured, so that they can be
+reproduced.

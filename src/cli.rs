@@ -62,28 +62,36 @@ enum Commands {
         #[arg(long)]
         force: bool,
     },
-    /// Compare two WAV files.
+    /// Compare two WAV files (MSE, SNR, level difference, maximum error).
     Compare {
+        /// Reference WAV file.
         #[arg(long)]
         original: PathBuf,
+        /// WAV file to compare with the reference (same format).
         #[arg(long)]
         modified: PathBuf,
     },
     /// Analyze the steganographic capacity of a WAV file.
     Analyze {
+        /// WAV PCM file to analyze.
         #[arg(short, long)]
         input: PathBuf,
     },
     /// Extract hidden data from a WAV file.
     Decode {
+        /// Stego WAV file produced by `freqveil encode`.
         #[arg(short, long)]
         input: PathBuf,
+        /// File to write the extracted data to (created with mode 0600 on Unix).
         #[arg(short, long)]
         output: PathBuf,
+        /// Ask for the password on the terminal.
         #[arg(long)]
         password_prompt: bool,
+        /// Read the password from standard input (trailing newlines are removed).
         #[arg(long)]
         password_stdin: bool,
+        /// Replace the output file if it already exists.
         #[arg(long)]
         force: bool,
     },

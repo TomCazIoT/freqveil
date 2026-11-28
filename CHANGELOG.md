@@ -1,141 +1,154 @@
-# Journal des modifications
+# Changelog
 
-Les changements notables du projet sont consignés ici.
+Notable changes to the project are recorded here.
 
-## [Non publié]
+## [Unreleased]
 
-### Robustesse (lot E de l'audit)
+### Documentation
 
-- `robustness::measure_pipeline` remplace `measure_dct` : il mesure la vraie
-  chaîne v2 (chiffrement, cadre, QIM par canal) au lieu de l'API v1.
-- Plus aucune erreur convertie en valeur par défaut : un échec d'encodage est
-  propagé (`RobustnessError`), un échec de transformation ou d'extraction est
-  consigné, et le BER vaut `None` (« n/a ») quand aucun bit n'est comparé, au
-  lieu de 1,0.
-- Résultats enrichis : échantillons saturés, délai compensé, bits embarqués,
-  erreur de décodage.
-- Les transformations saturent au lieu d'échouer, et comptent les
-  échantillons écrêtés. `mp3::mp3_roundtrip` renvoie `(PcmAudio, clipped)`.
-- Compensation du délai MP3 par intercorrélation
-  (`robustness::align_to_reference`) : 2209 trames mesurées avec `rusty_mp3`.
-  Le BER MP3 128 kbps mono passe de 0,3992 (artefact) à 0,03-0,05.
-- Nouveau `pipeline::extract_v2_bits` (bits bruts du cadre, pour la mesure).
-- L'exemple `robustness` mesure un signal mono et un vrai signal stéréo, et
-  ajoute la conversion stéréo. Le tableau de `docs/ALGORITHMS.md` est remesuré
-  (5 essais) : la conversion stéréo vers mono détruit le payload v2.
+- The whole documentation is now in English.
+- New `docs/GUIDE.md`: a detailed, student-level explanation of digital audio,
+  the DCT, QIM, the embedded format, the cryptography, the pipeline and the
+  robustness measurements, with worked numbers.
+- `README.md` rewritten: features, quick start, options table, exit codes,
+  supported audio, library modules, FAQ, documentation index.
+- `docs/ARCHITECTURE.md`: source tree, module dependencies, data flow of every
+  command and design decisions.
+- `docs/SECURITY.md`: explicit threat model; stale mention of the inner
+  `FVTP` payload removed.
+- `docs/FORMAT.md`: the robustness laboratory uses format v2, not the v1 API.
+- `--help`: every option of `decode`, `analyze` and `compare` is described.
+- `Cargo.toml`: `keywords`, `categories` and `repository` for crates.io.
 
-### Durcissement (lot D de l'audit)
+### Robustness (audit lot E)
 
-- Effacement mémoire avec `zeroize` : mot de passe, clé dérivée et données de
-  la CLI dans des tampons `Zeroizing` ; features `zeroize` d'`aes-gcm` et
-  `argon2` activées. La clé n'est plus recopiée dans un `Key` intermédiaire.
-  Limites dans `docs/SECURITY.md`.
-- `encode --password-prompt` demande une confirmation et s'arrête sans rien
-  écrire si les deux saisies diffèrent.
-- Nouvelle option `encode --message-stdin` : données lues sur l'entrée standard,
-  octet pour octet, bornées par la capacité (refus, jamais de troncature).
-  Exige `--password-prompt`. L'aide de `--message` signale sa visibilité dans
+- `robustness::measure_pipeline` replaces `measure_dct`: it measures the real
+  v2 chain (encryption, frame, per-channel QIM) instead of the v1 API.
+- No error is turned into a default value any more: an encode failure is
+  propagated (`RobustnessError`), a transform or extraction failure is
+  recorded, and the BER is `None` ("n/a") when no bit was compared, instead of
+  1.0.
+- Richer results: clipped samples, compensated delay, embedded bits, decode
+  error.
+- Transforms saturate instead of failing and count the clipped samples.
+  `mp3::mp3_roundtrip` returns `(PcmAudio, clipped)`.
+- MP3 delay compensated by cross-correlation
+  (`robustness::align_to_reference`): 2209 frames measured with `rusty_mp3`.
+  The mono MP3 128 kbps BER goes from 0.3992 (artefact) to 0.03-0.05.
+- New `pipeline::extract_v2_bits` (raw frame bits, for measurement).
+- The `robustness` example measures a mono and a real stereo signal, and adds
+  the conversion to stereo. The table in `docs/ALGORITHMS.md` was measured
+  again (5 runs): the stereo-to-mono conversion destroys the v2 payload.
+
+### Hardening (audit lot D)
+
+- Memory wiping with `zeroize`: password, derived key and CLI data in
+  `Zeroizing` buffers; `zeroize` features of `aes-gcm` and `argon2` enabled.
+  The key is no longer copied into an intermediate `Key`. Limits in
+  `docs/SECURITY.md`.
+- `encode --password-prompt` asks for confirmation and stops without writing
+  anything if the two entries differ.
+- New `encode --message-stdin` option: data read from standard input, byte for
+  byte, bounded by the capacity (refused, never truncated). Requires
+  `--password-prompt`. The help of `--message` warns that it is visible in
   `ps`.
-- Une source de données manquante ou multiple est maintenant refusée par `clap`
-  (code de sortie 2, au lieu de 1).
-- Les drapeaux de mot de passe sont vérifiés avant la lecture du WAV.
-- `--password-stdin` : sémantique inchangée (sauts de ligne `\n` puis `\r`
-  finaux retirés), désormais testée.
-- `thiserror` pour `AnalysisError`, `Mp3CodecError` et la nouvelle
-  `TransformError` (robustesse), qui remplace les erreurs `String`.
-- Code `unsafe` interdit dans tout le crate (`[lints.rust] unsafe_code =
+- A missing or repeated data source is now refused by `clap` (exit code 2
+  instead of 1).
+- The password flags are checked before the WAV is read.
+- `--password-stdin`: unchanged semantics (trailing `\n` then `\r` removed),
+  now tested.
+- `thiserror` for `AnalysisError`, `Mp3CodecError` and the new
+  `TransformError` (robustness), which replaces `String` errors.
+- `unsafe` code forbidden in the whole crate (`[lints.rust] unsafe_code =
   "forbid"`).
-- Feature Cargo `mp3` optionnelle (désactivée par défaut) : `freqveil::mp3`,
-  `Transform::Mp3` et `rusty_mp3` ne sont compilés qu'à la demande.
-- `rust-version = "1.89"` : minimum mesuré, imposé par `aes` 0.9.4 (le code
-  seul demande 1.88).
-- CI : Clippy avec et sans features, tests `--all-features`, tests de
-  documentation, job MSRV 1.89, `cargo audit`, cache `Swatinem/rust-cache`.
-- Tests : répertoires `tempfile` au lieu de `temp_dir()` avec nettoyage manuel ;
-  tests par propriétés `proptest` (`tests/properties.rs`) ; tests CLI des
-  sources de données (`tests/cli_input.rs`) ; tests unitaires de la CLI.
-- Dépendances ajoutées : `zeroize` ; en développement `tempfile` et `proptest`
-  (sans les features `fork` et `timeout`).
+- Optional Cargo feature `mp3` (disabled by default): `freqveil::mp3`,
+  `Transform::Mp3` and `rusty_mp3` are only compiled on request.
+- `rust-version = "1.89"`: measured minimum, imposed by `aes` 0.9.4 (the code
+  alone needs 1.88).
+- CI: Clippy with and without features, `--all-features` tests, documentation
+  tests, MSRV 1.89 job, `cargo audit`, `Swatinem/rust-cache`.
+- Tests: `tempfile` directories instead of `temp_dir()` with manual cleanup;
+  `proptest` property tests (`tests/properties.rs`); CLI tests of the data
+  sources (`tests/cli_input.rs`); CLI unit tests.
+- New dependencies: `zeroize`; for development `tempfile` and `proptest`
+  (without the `fork` and `timeout` features).
 
-### Performance (lot C de l'audit)
+### Performance (audit lot C)
 
-- `encode` ne transforme plus que les blocs qui portent le payload ; les autres
-  échantillons sont copiés au bit près. La sortie est construite directement
-  en `i32`, sans copie `f64` complète du signal.
-- `decode` et `steganography::extract` lisent l'en-tête, puis seulement les
-  blocs du payload annoncé.
-- Mesure sur un WAV stéréo de 5 min : `encode` passe de 3,1 s à 0,8 s et de
-  1 140 Mio à 206 Mio ; `decode` passe de 1,1 s à 0,5 s et de 432 Mio à 124 Mio.
-- Nouvel exemple `pipeline_bench`.
+- `encode` only transforms the blocks that carry the payload; the other
+  samples are copied bit for bit. The output is built directly as `i32`,
+  without a full `f64` copy of the signal.
+- `decode` and `steganography::extract` read the header, then only the blocks
+  of the announced payload.
+- Measured on a 5-minute stereo WAV: `encode` goes from 3.1 s to 0.8 s and from
+  1,140 MiB to 206 MiB; `decode` from 1.1 s to 0.5 s and from 432 MiB to
+  124 MiB.
+- New `pipeline_bench` example.
 
-### Format embarqué version 2 (lot B de l'audit)
+### Embedded format version 2 (audit lot B)
 
-- `encode` écrit le format v2 ; `decode` lit les versions 2 et 1.
-- Canaux traités séparément : la DCT ne mélange plus les échantillons L/R
-  entrelacés. Les blocs alternent entre canaux (bloc 0 L, bloc 0 R, ...).
-- Pas QIM relatif à la pleine échelle : `Q = max(16, 2^(bits-12))`, soit 16 en
-  16 bits et 4096 en 24 bits. Un fichier v2 en 24 bits survit à une conversion
-  en 16 bits.
-- En-tête v2 de 16 octets : transformée, taille de bloc, pas relatif,
-  disposition des canaux. Le décodeur refuse des paramètres incompatibles.
-- Suppression du payload `FVTP` intérieur, redondant avec GCM. La surcharge
-  passe de 104 à 92 octets, et la capacité nette augmente de 12 octets.
-- Nouveau module de bibliothèque `freqveil::pipeline`, partagé par
-  `encode`, `decode` et `analyze`.
-- Identifiant d'algorithme `1` (`BlockFft`) pour la méthode FFT.
-- Fichiers de référence figés v1 et v2 (`tests/fixtures/`) et test de
-  compatibilité `tests/format_compat.rs`.
+- `encode` writes format v2; `decode` reads versions 2 and 1.
+- Channels processed separately: the DCT no longer mixes interleaved L/R
+  samples. Blocks alternate between channels (block 0 L, block 0 R, ...).
+- QIM step relative to full scale: `Q = max(16, 2^(bits-12))`, that is 16 in
+  16 bits and 4096 in 24 bits. A v2 file in 24 bits survives a conversion to
+  16 bits.
+- 16-byte v2 header: transform, block size, relative step, channel layout. The
+  decoder refuses incompatible parameters.
+- Inner `FVTP` payload removed, redundant with GCM. The overhead goes from 104
+  to 92 bytes, and the net capacity grows by 12 bytes.
+- New library module `freqveil::pipeline`, shared by `encode`, `decode` and
+  `analyze`.
+- Algorithm id `1` (`BlockFft`) for the FFT method.
+- Frozen v1 and v2 reference files (`tests/fixtures/`) and compatibility test
+  `tests/format_compat.rs`.
 
-### Corrections de l'audit (lot A)
+### Audit fixes (lot A)
 
-Corrections issues de l'audit (`docs/AUDIT.md`, lot A), sans changement du
-format v1.
+Fixes from the audit (`docs/AUDIT.md`, lot A), without changing format v1.
 
-- Correction : la capacité ne compte plus le dernier bloc partiel, qui ne
-  pouvait pas transporter de bits. `analyze` annonçait jusqu'à 7 octets de trop,
-  et un encodage à la limite produisait un fichier indécodable.
-- Correction : un échec d'`encode` ou de `decode` avec `--force` ne supprime plus
-  la sortie existante. L'écriture passe par un fichier temporaire mis en place
-  après succès. `--output` identique à `--input` est refusé.
-- `encode` vérifie l'extraction depuis les échantillons PCM entiers avant
-  d'écrire. Un signal écrêté produit un message explicite avec la réduction de
-  niveau à appliquer.
-- `encode` contrôle la capacité avant de lire le fichier, de demander le mot de
-  passe et d'exécuter Argon2.
-- `decode` détecte l'absence de payload (signature validée avant la longueur)
-  avant de demander le mot de passe, et crée le fichier extrait en mode `0600`
-  sous Unix.
-- QIM : le coefficient est déplacé vers le voisin de bonne parité le plus
-  proche. La distorsion maximale passe de 1,5 Q à Q, sans biais. Le
-  changement est compatible avec le décodeur.
-- Message de déchiffrement clarifié : « wrong password or corrupted data ».
-- `PcmAudio::from_f64_samples_saturating` ajouté ; la documentation de
-  `from_f64_samples` correspond désormais à son comportement (erreur hors
-  plage), et la spec est validée avant le calcul de plage.
-- Le mot de passe lu sur l'entrée standard est limité à 4096 octets.
-- Documentation corrigée : README, FORMAT (imbrication réelle des couches),
-  SECURITY (présence détectable), ARCHITECTURE, ALGORITHMS (mesures refaites).
+- Fix: the capacity no longer counts the final partial block, which could not
+  carry bits. `analyze` announced up to 7 bytes too many, and an encode at the
+  limit produced an undecodable file.
+- Fix: a failing `encode` or `decode` with `--force` no longer deletes the
+  existing output. Writing goes through a temporary file moved into place
+  after success. `--output` equal to `--input` is refused.
+- `encode` checks the extraction from the integer PCM samples before writing.
+  A clipped signal gives an explicit message with the level reduction to
+  apply.
+- `encode` checks the capacity before reading the file, asking for the
+  password and running Argon2.
+- `decode` detects a missing payload (signature checked before the length)
+  before asking for the password, and creates the extracted file with mode
+  `0600` on Unix.
+- QIM: the coefficient moves to the nearest neighbour of the right parity.
+  The maximum distortion goes from 1.5 Q to Q, without bias. The change is
+  compatible with the decoder.
+- Clearer decryption message: "wrong password or corrupted data".
+- `PcmAudio::from_f64_samples_saturating` added; the documentation of
+  `from_f64_samples` now matches its behaviour (error out of range), and the
+  spec is validated before the range is computed.
+- The password read from standard input is limited to 4096 bytes.
+- Documentation fixed: README, FORMAT (real nesting of the layers), SECURITY
+  (detectable presence), ARCHITECTURE, ALGORITHMS (measurements redone).
 
-## [1.0.0] - Version stabilisée
+## [1.0.0] - Stabilised version
 
-- CLI avec `encode`, `decode`, `analyze` et `compare`.
-- Lecture et écriture de WAV PCM entier mono/stéréo en 8, 16, 24 et 32 bits.
-- DCT orthonormée et transformée par blocs avec fenêtre rectangulaire ou
-  sinus.
-- Transformée de Fourier par blocs expérimentale.
-- Payload de test versionné `FVTP` avec CRC-32.
-- Insertion et extraction QIM dans les coefficients DCT ou FFT.
-- Conteneur chiffré Argon2id/AES-256-GCM avec paramètres bornés.
-- Analyse de capacité brute, nette et en octets/KiB.
-- Comparaison de signaux avec MSE, SNR, différence de niveau et erreur
-  maximale.
-- Suite de robustesse synthétique et étude MP3 via `rusty_mp3`.
-- Documentation de l'architecture, des algorithmes, du format et de la
-  sécurité.
+- CLI with `encode`, `decode`, `analyze` and `compare`.
+- WAV PCM integer reading and writing, mono/stereo, 8, 16, 24 and 32 bits.
+- Orthonormal DCT and block transform with rectangular or sine window.
+- Experimental block Fourier transform.
+- Versioned `FVTP` test payload with CRC-32.
+- QIM embedding and extraction in DCT or FFT coefficients.
+- Argon2id/AES-256-GCM encrypted container with bounded parameters.
+- Gross, net and byte/KiB capacity analysis.
+- Signal comparison with MSE, SNR, level difference and maximum error.
+- Synthetic robustness suite and MP3 study with `rusty_mp3`.
+- Documentation of the architecture, algorithms, format and security.
 
 ## [0.1.0] - Initialisation
 
-- Création du socle Cargo pour `freqveil`.
-- Ajout de l'aide et de l'option de version.
-- Ajout des tests CLI et des contrôles CI.
-- Aucun traitement audio ou stéganographique n'est encore fourni.
+- Cargo skeleton for `freqveil`.
+- Help and version options.
+- CLI tests and CI checks.
+- No audio or steganography processing yet.

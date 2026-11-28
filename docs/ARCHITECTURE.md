@@ -1,107 +1,176 @@
 # Architecture
 
-## État actuel
+## Overview
 
-La CLI (`src/main.rs`, `src/cli.rs`) expose l'aide, la version et les
-commandes `encode`, `decode`, `analyze` et `compare` via `clap`. La bibliothèque (`src/lib.rs`)
-expose huit modules indépendants de la CLI :
+`freqveil` is one Cargo package that builds a library (`src/lib.rs`) and a
+binary (`src/main.rs`). The binary only parses arguments, reads passwords,
+writes files safely and prints results. All signal processing, steganography
+and cryptography live in the library, which does not depend on `clap` or on
+terminal output.
 
-- `audio::PcmAudio`, qui lit et écrit des fichiers WAV PCM entiers en mémoire ;
-- `dsp`, qui fournit une DCT-II/III orthonormée, une transformée par blocs
-  avec fenêtrage et recouvrement et une transformée de Fourier par blocs ;
-- `steganography`, qui définit le payload de test non chiffré, la conversion
-  octets/bits, le calcul de capacité et l'insertion/extraction QIM ;
-- `crypto`, qui fournit un conteneur chiffré Argon2id/AES-256-GCM ;
-- `mp3`, qui encode et décode le MP3 via `rusty_mp3`, compilé seulement avec
-  la feature Cargo `mp3` (désactivée par défaut) ;
-- `robustness`, qui applique des transformations audio et mesure le taux
-  d'erreur binaire pour une méthode donnée (transformation MP3 avec la
-  feature `mp3`) ;
-- `analysis`, qui compare deux signaux PCM ;
-- `pipeline`, qui assemble chiffrement, cadre v2, répartition par canal,
-  insertion QIM et vérification. `encode`, `decode` et `analyze` l'utilisent,
-  de sorte que la capacité annoncée et l'encodeur partagent le même calcul.
-  Il ne transforme que les blocs utiles : préfixe de chaque canal pour
-  l'insertion, en-tête puis cadre pour l'extraction.
+```text
+src/
+├── main.rs            binary entry point
+├── cli.rs             clap commands, password input, bounded stdin, output text
+├── output.rs          safe output: temporary file, atomic move, 0600 permissions
+├── lib.rs             library root
+├── audio.rs           PcmAudio: WAV PCM integer reading and writing
+├── dsp/               transforms on in-memory f64 slices
+│   ├── dct.rs         orthonormal DCT-II / DCT-III (rustdct)
+│   ├── block.rs       blocks, windows, overlap-add, reconstruction
+│   └── fft.rs         block FFT (experimental)
+├── steganography/     bits, frames, QIM, capacity
+│   ├── bits.rs        bytes <-> bits, MSB first
+│   ├── payload.rs     FVTP version 1 test payload
+│   ├── frame.rs       FVTP version 2 frame (carrier parameters)
+│   ├── embedding.rs   QIM in block DCT coefficients
+│   ├── fft_embedding.rs  QIM in block FFT coefficients (API only)
+│   └── capacity.rs    capacity model of the version 1 test payload
+├── crypto.rs          FVCR container: Argon2id + AES-256-GCM
+├── pipeline.rs        format v2 chain shared by encode, decode and analyze
+├── analysis.rs        comparison metrics (MSE, SNR, level, max error)
+├── robustness.rs      transforms and bit error rate measurement
+└── mp3.rs             MP3 round trip (Cargo feature `mp3` only)
+```
 
-La comparaison de qualité est exposée par `compare`. La robustesse reste
-accessible par l'exemple `robustness`. Aucun profil n'est défini.
+## Dependencies between modules
 
-Le binaire contient aussi `src/output.rs`, qui gère l'écriture sûre des
-sorties : fichier temporaire, mise en place atomique, refus de `input == output`
-et droits `0600` pour les données extraites. `src/cli.rs` ne contient plus que
-l'analyse des arguments, la saisie du mot de passe (avec confirmation à
-l'encodage), la lecture bornée de l'entrée standard et la présentation des
-résultats. Les secrets y sont tenus dans des tampons `zeroize::Zeroizing`.
+```text
+cli ──► pipeline ──► crypto
+ │         ├──────► steganography ──► dsp
+ │         └──────► audio
+ ├──► analysis ──► audio
+ └──► output
+robustness ──► pipeline, audio, mp3 (feature)
+```
 
-Chaque module définit ses erreurs avec `thiserror` (`AudioError`,
-`CryptoError`, `PipelineError`, `AnalysisError`, `Mp3CodecError`,
-`TransformError`...). Le code `unsafe` est interdit dans tout le crate.
+There is no cycle. `dsp` knows nothing about audio files, `crypto` knows
+nothing about audio, and `steganography` works on sample slices.
+
+## Data flow
+
+### `encode`
+
+1. `cli` checks the password flags, then `PcmAudio::read_wav` reads the input.
+2. `pipeline::capacity` computes the capacity. The declared size of the data
+   (message length or file metadata) is checked **before** the data is read,
+   the password asked or Argon2 run.
+3. The output path is checked (`output::check_destination`): not a directory,
+   not the input, not an existing file without `--force`.
+4. The data is read (bounded for standard input) and the password asked
+   (twice with `--password-prompt`).
+5. `pipeline::encode`:
+   1. `crypto::encrypt` builds the `FVCR` container (random salt and nonce,
+      Argon2id key, AES-256-GCM);
+   2. the container is wrapped in a version 2 `EmbeddedFrame` (`FVTP` v2);
+   3. the frame bytes become bits, split into 63-bit slices, one per block,
+      alternating between channels;
+   4. only the leading blocks of each channel are transformed (DCT, QIM,
+      inverse DCT), rounded and clamped to integers; every other sample is
+      copied unchanged;
+   5. the frame is read back from the integer samples. If it differs, the
+      encode fails (clipping is reported with the level reduction to apply).
+6. `output::PendingOutput` writes the WAV to a temporary file in the
+   destination directory, then moves it into place.
+
+### `decode`
+
+1. The password flags are checked and the input is read.
+2. `pipeline::extract_embedded` reads the 16-byte header in the version 2
+   layout, then only the blocks of the announced frame. Without a version 2
+   header it tries the version 1 layout. This step needs no password, so a
+   missing payload is reported before Argon2 runs.
+3. The password is asked and `Embedded::decrypt` authenticates and decrypts
+   the container.
+4. The data is written to a temporary file created with mode `0600`, then
+   moved into place.
+
+### `analyze` and `compare`
+
+`analyze` prints `pipeline::capacity`, the same function `encode` uses, so the
+announced capacity and the accepted capacity cannot drift apart. `compare`
+calls `analysis::compare_audio` on two files of the same format.
+
+## Design decisions
+
+- **Integers end to end.** `PcmAudio` keeps samples as `i32` without scaling.
+  Only the blocks that carry bits are converted to `f64`. The cost of `encode`
+  and `decode` is proportional to the payload, not to the file length
+  (measured in `docs/ALGORITHMS.md`).
+- **Verify before writing.** `encode` does not rely on the theoretical bound
+  on rounding errors: it re-extracts the frame from the integer samples it is
+  about to write.
+- **One capacity function.** Capacity, encoding and decoding share the
+  constants of `pipeline` (block size, bits per block, overhead).
+- **Versioned format.** The frame header records the carrier parameters, the
+  decoder refuses parameters it does not use, and frozen reference files
+  (`tests/fixtures/`) guard compatibility.
+- **Fail, never guess.** Errors are explicit types defined with `thiserror`
+  (`AudioError`, `DspError`, `StegoError`, `FrameError`, `CryptoError`,
+  `PipelineError`, `AnalysisError`, `TransformError`, `RobustnessError`,
+  `Mp3CodecError`). No error is turned into a default value.
+- **Secrets are wiped.** Passwords, keys and user data in the CLI are held in
+  `zeroize::Zeroizing` buffers (limits in `docs/SECURITY.md`).
+- **No `unsafe`.** `unsafe_code = "forbid"` applies to every target.
+- **Optional MP3.** `rusty_mp3` is only needed by the robustness laboratory, so
+  it sits behind the `mp3` Cargo feature, disabled by default.
 
 ## Audio
 
-La représentation audio garde les métadonnées prises en charge (canaux,
-fréquence et profondeur) et les échantillons entiers en `i32`, sans mise à
-l'échelle. La lecture borne l'allocation à 512 Mio de données échantillons.
-L'écriture refuse d'écraser un fichier existant et supprime un fichier partiel
-si l'écriture échoue.
+`PcmAudio` stores the channel count (1 or 2), the sample rate, the bit depth
+(8, 16, 24 or 32) and the interleaved samples. Reading limits the sample
+allocation to 512 MiB. Writing refuses to overwrite a file and removes a
+partial file if writing fails. `from_f64_samples` rejects out-of-range values;
+`from_f64_samples_saturating` clips them and returns the number of clipped
+samples.
 
 ## DSP
 
-Le module `dsp` est divisé en deux responsabilités :
+- `dsp::dct`: orthonormal DCT-II and DCT-III of a fixed size, computed with
+  `rustdct` and scaled to the orthonormal convention.
+- `dsp::block`: block analysis and synthesis with a rectangular window (no
+  overlap) or a sine window (50 % overlap), overlap-add and normalisation.
+- `dsp::fft`: block FFT for the experimental FFT method.
 
-- `dsp::dct` : DCT-II et DCT-III orthonormées d'une taille fixe, via `rustdct`
-  0.7.1 ;
-- `dsp::block` : découpage en blocs, fenêtres rectangulaire ou sinus,
-  recouvrement-addition et normalisation de reconstruction.
+The module works on `f64` slices only and is tested without files.
+`BlockDctConfig` has private fields and validating constructors: size at
+least 2, hop between 1 and the size, even size for the sine window.
+`DctSpectrum` keeps the original length so that synthesis restores it
+exactly.
 
-Il travaille uniquement sur des tranches `f64` en mémoire. Il ne dépend ni de
-`clap`, ni des fichiers audio, ni du décodage WAV. Les conventions
-mathématiques et les paramètres sont documentés dans `docs/ALGORITHMS.md`.
+## Steganography
 
-`BlockDctConfig` regroupe la taille de bloc, le saut et la fenêtre. Ses champs
-sont privés et ses constructeurs valident les invariants : taille au moins 2,
-saut entre 1 et la taille de bloc, taille paire pour le recouvrement sinus à
-50 %. `DctSpectrum` conserve la taille de bloc, le saut, la fenêtre et le nombre
-d'échantillons d'origine, ce qui permet à la synthèse de vérifier la cohérence
-et de restituer exactement la longueur d'entrée.
+- `bits`: MSB-first conversion. The inverse refuses lengths that are not
+  multiples of 8 and values other than 0 and 1.
+- `frame`: version 2 frame (signature, version, carrier parameters, length,
+  CRC-32).
+- `payload` and `capacity`: version 1 test payload and its capacity model,
+  used to read version 1 files and by the low-level experimental API.
+- `embedding` and `fft_embedding`: QIM insertion and extraction on complete
+  blocks only.
 
-## Stéganographie
+## Cryptography
 
-Le module `steganography` prépare et transporte le payload :
+`crypto::encrypt`, `crypto::encrypt_with_params` and `crypto::decrypt` build
+and open the `FVCR` container. `CryptoParams` validates the Argon2id costs
+before any allocation. The whole header is authenticated as associated data.
+The module depends neither on the CLI nor on the DSP code.
 
-- `steganography::payload` : format de test versionné, en-tête, longueur,
-  CRC-32, encodage et décodage complets ;
-- `steganography::bits` : conversion octets/bits en ordre MSB-first ;
-- `steganography::capacity` : capacité brute, surcharge du format et capacité
-  nette en octets ;
-- `steganography::frame` : cadre `FVTP` version 2 (paramètres de porteuse,
-  longueur, CRC-32) ;
-- `steganography::embedding` : insertion et extraction QIM dans les
-  coefficients AC d'une DCT par blocs rectangulaires de 64 échantillons, avec
-  le pas `Q = 16`. L'extraction suppose le même alignement et la même
-  configuration.
+## Robustness laboratory
 
-Le format et les règles de validation sont documentés dans `docs/FORMAT.md`.
-Le CRC-32 n'est pas une authentification cryptographique ; voir
-`docs/SECURITY.md`.
+`robustness::measure_pipeline` encodes data with the real format version 2
+chain, applies each `Transform`, then reports the bit error rate on the frame
+bits (`pipeline::extract_v2_bits`) and whether `pipeline::decode` returns the
+original data. MP3 output is aligned by cross-correlation
+(`align_to_reference`) before extraction. `examples/robustness.rs` runs it.
 
-## Cryptographie
+## Tests
 
-Le module `crypto` fournit un conteneur indépendant :
-
-- `crypto::encrypt` et `crypto::encrypt_with_params` ;
-- `crypto::decrypt` ;
-- `CryptoParams` avec bornes et validation ;
-- dérivation Argon2id et AES-256-GCM avec AAD sur l'en-tête.
-
-Le module ne dépend ni de la CLI ni du DSP. Le conteneur est maintenant utilisé
-par les commandes `encode` et `decode`.
-
-## Cible progressive
-
-Le cahier des charges prévoit des responsabilités distinctes pour la CLI,
-le domaine, l'audio, le DSP, la stéganographie, la cryptographie et
-l'analyse. Elles seront introduites au besoin, après validation des
-interfaces et des tests de chaque étape. La logique métier ne devra pas
-dépendre de `clap` ni du format de sortie terminal.
+- Unit tests next to the code (`#[cfg(test)]`), including the CLI helpers.
+- Integration tests in `tests/`: CLI commands, safety (outputs, clipping,
+  capacity at the limit), input sources, format compatibility with frozen
+  fixtures, WAV reading and writing, DSP properties.
+- Property-based tests (`tests/properties.rs`, `proptest`) on the parsers of
+  untrusted data.
+- Temporary files live in `tempfile` directories, removed even when a test
+  panics.

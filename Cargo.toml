@@ -5,8 +5,11 @@ edition = "2021"
 # Measured minimum: `aes` 0.9 needs 1.89 (the code itself needs 1.88 for
 # `as_chunks`). Checked by the `msrv` CI job.
 rust-version = "1.89"
-description = "A command-line laboratory for audio steganography experiments"
+description = "Audio steganography laboratory: hide encrypted data (Argon2id, AES-256-GCM) in WAV files with DCT/QIM"
+keywords = ["steganography", "audio", "wav", "encryption", "dct"]
+categories = ["command-line-utilities", "multimedia::audio", "cryptography"]
 license = "MIT"
+repository = "https://github.com/TomCazIoT/freqveil"
 readme = "README.md"
 
 [features]

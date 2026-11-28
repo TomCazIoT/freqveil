@@ -1,323 +1,311 @@
-# Algorithmes
+# Algorithms
 
-## État actuel
+## Scope
 
-Le module `freqveil::dsp` fournit une DCT orthonormée, une transformée par
-blocs avec fenêtre rectangulaire ou sinus et une transformée de Fourier par
-blocs. Le module `freqveil::steganography` définit le payload de test non
-chiffré, le modèle de capacité et l'insertion/extraction QIM dans les
-coefficients DCT ou FFT. Le module `freqveil::mp3` encode et décode le MP3 via
-`rusty_mp3`. Le module `freqveil::robustness` applique des transformations
-audio, dont la compression MP3, et mesure le taux d'erreur binaire. Aucune
-synchronisation par balayage et aucune mesure de robustesse réelle au-delà
-des transformations synthétiques listées ne sont encore disponibles. Le format
-de payload et la capacité sont décrits dans `docs/FORMAT.md`.
+This document gives the exact conventions, parameters and measurements of
+what is implemented. For an introduction with intuition and worked examples,
+read `docs/GUIDE.md` first.
 
-## DCT-II / DCT-III orthonormée
+- `freqveil::dsp`: orthonormal DCT, block transform with a rectangular or sine
+  window, block FFT.
+- `freqveil::steganography` and `freqveil::pipeline`: QIM embedding in DCT
+  (or, through the API only, FFT) coefficients; format version 2.
+- `freqveil::analysis`: comparison metrics.
+- `freqveil::robustness` and `freqveil::mp3` (Cargo feature `mp3`): synthetic
+  transforms and bit error rate.
 
-Pour un bloc de `N` échantillons `x[n]`, avec `n = 0..N-1`, la DCT-II
-orthonormée est définie par :
+No synchronisation search, error-correcting code or perceptual model is
+implemented. The payload format and the capacity are described in
+`docs/FORMAT.md`.
+
+## Orthonormal DCT-II / DCT-III
+
+For a block of `N` samples `x[n]`, `n = 0..N-1`, the orthonormal DCT-II is:
 
 ```text
-X[0] = sqrt(1/N) * somme_{n=0}^{N-1} x[n]
-X[k] = sqrt(2/N) * somme_{n=0}^{N-1} x[n] cos(pi (n + 1/2) k / N),  1 <= k < N
+X[0] = sqrt(1/N) * sum_{n=0}^{N-1} x[n]
+X[k] = sqrt(2/N) * sum_{n=0}^{N-1} x[n] cos(pi (n + 1/2) k / N),  1 <= k < N
 ```
 
-La transformée inverse est la DCT-III orthonormée :
+The inverse is the orthonormal DCT-III:
 
 ```text
 x[n] = sqrt(1/N) X[0]
-     + sqrt(2/N) * somme_{k=1}^{N-1} X[k] cos(pi (n + 1/2) k / N)
+     + sqrt(2/N) * sum_{k=1}^{N-1} X[k] cos(pi (n + 1/2) k / N)
 ```
 
-Propriétés :
+Properties:
 
-- la paire est orthonormée et conserve l'énergie :
-  `somme_n x[n]^2 = somme_k X[k]^2` ;
-- la reconstruction est exacte à l'erreur flottante près ;
-- aucun facteur d'échelle supplémentaire n'est laissé à l'appelant.
+- the pair is orthonormal and preserves energy:
+  `sum_n x[n]^2 = sum_k X[k]^2`;
+- reconstruction is exact up to floating-point error;
+- no extra scale factor is left to the caller.
 
-Implémentation : la crate `rustdct` 0.7.1 calcule les DCT-II et DCT-III non
-normalisées en `O(N log N)`. Le module applique les facteurs ci-dessus pour
-obtenir la forme orthonormée. `rustdct` est distribuée sous licence MIT ou
-Apache-2.0.
+Implementation: `rustdct` 0.7.1 (MIT or Apache-2.0) computes the
+non-normalised DCT-II and DCT-III in `O(N log N)`; the module applies the
+factors above.
 
-## Blocs, fenêtres et recouvrement
+## Blocks, windows and overlap
 
-Deux configurations sont exposées :
+Two configurations exist:
 
-- `BlockDctConfig::rectangular(N)` : blocs de `N` échantillons, saut `H = N`,
-  fenêtre `w[n] = 1`. Les blocs ne se recouvrent pas.
-- `BlockDctConfig::sine_overlap(N)` : `N` pair, saut `H = N/2`, fenêtre
-  `w[n] = sin(pi (n + 1/2) / N)`. Les blocs se recouvrent à 50 %.
+- `BlockDctConfig::rectangular(N)`: blocks of `N` samples, hop `H = N`,
+  window `w[n] = 1`. Blocks do not overlap. This is what format v2 uses.
+- `BlockDctConfig::sine_overlap(N)`: even `N`, hop `H = N/2`, window
+  `w[n] = sin(pi (n + 1/2) / N)`. Blocks overlap by 50 %.
 
-Analyse du bloc `b` :
+Analysis of block `b`:
 
-1. former `x_b[n] = s[b H + n] * w[n]`, avec des zéros au-delà de la fin du
-   signal ;
-2. appliquer la DCT-II orthonormée.
+1. form `x_b[n] = s[b H + n] * w[n]`, with zeros past the end of the signal;
+2. apply the orthonormal DCT-II.
 
-Synthèse :
+Synthesis:
 
-1. appliquer la DCT-III orthonormée au bloc de coefficients ;
-2. multiplier par la même fenêtre `w[n]` ;
-3. recouvrement-addition dans la sortie ;
-4. diviser chaque échantillon par la somme des `w[n]^2` des blocs qui le
-   couvrent.
+1. apply the orthonormal DCT-III to the coefficients;
+2. multiply by the same window `w[n]`;
+3. overlap-add into the output;
+4. divide each sample by the sum of `w[n]^2` of the blocks covering it.
 
-La dernière étape normalise aussi les bords, où un seul bloc contribue. Sans
-elle, la fenêtre sinus réduirait l'amplitude au début et à la fin. Les
-échantillons de bord ont un poids `w[n]^2` faible ; la division amplifie donc
-légèrement l'erreur flottante. La longueur d'origine est conservée dans le
-spectre et la synthèse restitue exactement cette longueur, y compris lorsque le
-signal n'est pas un multiple de `N`. Le remplissage du dernier bloc n'est jamais
-écrit dans la sortie.
+The last step also normalises the edges, where only one block contributes;
+without it the sine window would attenuate the start and the end. Edge samples
+have a small `w[n]^2`, so the division slightly amplifies floating-point error.
+The original length is stored in the spectrum and synthesis restores exactly
+that length, including when it is not a multiple of `N`. The padding of the
+last block is never written to the output.
 
-Aucune taille de bloc ni aucun profil n'est imposé par défaut : la
-configuration est explicite.
+No block size or profile is imposed by default: the configuration is explicit.
 
-## Erreurs numériques mesurées
+## Measured numerical errors
 
-Mesures obtenues avec `cargo run --release --example dsp_error` sur un signal
-synthétique de 10 000 échantillons :
+Measured with `cargo run --release --example dsp_error` on a synthetic signal
+of 10,000 samples:
 
-| Transformation | Tailles mesurées | Erreur absolue maximale |
+| Transform | Sizes measured | Maximum absolute error |
 | --- | --- | ---: |
-| DCT aller-retour | 2, 3, 4, 5, 8, 16, 32, 64, 128, 256, 1024 | 5.6e-17 à 5.6e-16 |
-| Blocs rectangulaires | 16, 64, 256, 1024 | 4.4e-16 à 7.8e-16 |
-| Blocs sinus 50 % | 16, 64, 256, 1024 | 5.0e-16 à 5.0e-14 |
+| DCT round trip | 2, 3, 4, 5, 8, 16, 32, 64, 128, 256, 1024 | 5.6e-17 to 5.6e-16 |
+| Rectangular blocks | 16, 64, 256, 1024 | 4.4e-16 to 7.8e-16 |
+| Sine blocks, 50 % | 16, 64, 256, 1024 | 5.0e-16 to 5.0e-14 |
 
-Ces valeurs sont des mesures sur un jeu de test, pas une garantie universelle.
-Les tests d'intégration imposent des seuils de `1e-10` pour les blocs
-rectangulaires et `1e-9` pour les blocs sinus.
+These are measurements on a test set, not a universal guarantee. The
+integration tests require `1e-10` for rectangular blocks and `1e-9` for sine
+blocks.
 
-## Stéganographie de test : modulation QIM
+## Quantization index modulation (QIM)
 
-L'insertion utilise la modulation par index de quantification (QIM) sur les
-coefficients DCT. Paramètres du format v2 (`freqveil::pipeline`) :
+Format version 2 parameters (`freqveil::pipeline`):
 
-- canaux traités **séparément** : chaque canal a ses propres blocs. Les bits
-  sont répartis bloc par bloc, en alternant les canaux (bloc 0 L, bloc 0 R,
-  bloc 1 L...). Le payload est ainsi concentré au début du fichier, dans tous
-  les canaux ;
-- transformée : DCT par blocs rectangulaires, `N = 64`, saut `H = 64` ;
-- coefficients utilisés : tous les coefficients AC (`1..64`) de chaque bloc ;
-  le coefficient DC (`0`) est exclu pour éviter une dérive de la moyenne ;
-- pas de quantification **relatif à la pleine échelle** :
-  `Q = max(16, 2^(bits-1-11))`, soit `Q = 16` en 8 et 16 bits, `4096` en 24 bits
-  et `2^20` en 32 bits. La distorsion relative est donc la même qu'en 16 bits
-  quelle que soit la profondeur. Le plancher de 16 est le plus petit pas qui
-  résiste à l'arrondi entier, ce qui rend l'insertion très audible en 8 bits ;
-- un bit par coefficient AC, soit 63 bits par bloc **complet**. Un dernier bloc
-  partiel n'est jamais utilisé : la synthèse ne réécrit que ses premiers
-  échantillons, et à la ré-analyse il est complété par des zéros, ce qui donne
-  d'autres coefficients. Il ne peut donc pas transporter de bits.
+- channels processed **separately**: each channel has its own blocks. Bits are
+  distributed block by block, alternating between channels (block 0 L,
+  block 0 R, block 1 L...), so the payload sits at the start of the file, in
+  every channel;
+- transform: rectangular block DCT, `N = 64`, hop `H = 64`;
+- coefficients: all AC coefficients (`1..64`) of each block. The DC
+  coefficient (`0`) is excluded so that the block mean does not drift;
+- step **relative to full scale**: `Q = max(16, 2^(bits-1-11))`, that is
+  `Q = 16` for 8 and 16 bits, `4096` for 24 bits and `2^20` for 32 bits. The
+  relative distortion is the same as in 16 bits whatever the depth. The floor
+  of 16 is the smallest step that survives integer rounding (see below), which
+  makes the embedding very audible in 8 bits;
+- one bit per AC coefficient, so 63 bits per **complete** block. A final
+  partial block is never used: synthesis would only write its first samples,
+  and re-analysis pads it with zeros, which gives different coefficients.
 
-Encodage d'un bit `b` dans un coefficient `c` :
+Embedding bit `b` in coefficient `c`:
 
 ```text
 q = round(c / Q)
-si (q mod 2) != b :
-    si c / Q >= q : q = q + 1   (voisin du côté du résidu)
-    sinon         : q = q - 1
+if (q mod 2) != b:
+    if c / Q >= q: q = q + 1   (neighbour on the side of the residual)
+    else:          q = q - 1
 c' = q * Q
 ```
 
-Le voisin choisi est celui du côté du résidu : la modification est bornée par
-`Q`, contre `1,5 Q` avec un décalage systématique `q + 1`, et le biais vers le
-haut disparaît. L'extraction ne lit que la parité, donc les deux voisins se
-décodent de la même façon. Ce choix est compatible avec les fichiers produits
-par les versions précédentes.
+Choosing the neighbour on the side of the residual bounds the change by `Q`
+(instead of `1.5 Q` with a systematic `q + 1`) and removes the upward bias.
+Extraction only reads the parity, so both neighbours decode the same way: the
+choice is compatible with files written before it.
 
-Extraction :
+Extraction:
 
 ```text
 q = round(c' / Q)
 b = q mod 2
 ```
 
-La quantification est suffisamment grossière pour survivre à la conversion des
-échantillons reconstruits en PCM entier : pour `N = 64`, une erreur
-d'arrondi d'un demi-échantillon produit une erreur de coefficient d'environ
-`sqrt(64) / 2 = 4`, inférieure à `Q / 2 = 8`. Le bit est donc récupéré après
-lecture/écriture WAV PCM **tant qu'aucun échantillon n'est écrêté**. Un signal
-proche de la pleine échelle peut être écrêté après insertion. Pour ne pas
-dépendre de cette hypothèse, la commande `encode` ré-extrait le payload depuis
-les échantillons entiers avant d'écrire le fichier. En cas d'échec, elle refuse
-d'écrire et indique la réduction de niveau à appliquer.
+**Why the bits survive integer PCM.** After the inverse DCT, each sample is
+rounded to an integer: the rounding error `e[n]` satisfies `|e[n]| <= 1/2`.
+The error on a coefficient is `sum_n e[n] * phi_k[n]`, where `phi_k` is a basis
+vector of unit norm. By Cauchy-Schwarz,
+`|sum_n e[n] phi_k[n]| <= (1/2) * sum_n |phi_k[n]| <= (1/2) * sqrt(N) = 4`
+for `N = 64`. Extraction is correct as long as the error stays below
+`Q / 2 = 8`, so the bound holds with a margin of 2 **provided no sample is
+clipped**. A signal close to full scale may be clipped after embedding. To
+avoid relying on this hypothesis, `encode` re-extracts the payload from the
+integer samples before writing the file; on failure it writes nothing and
+reports the level reduction to apply.
 
-L'extraction suppose que l'insertion commence au premier échantillon et que la
-même configuration de blocs est utilisée. Aucun balayage de synchronisation
-n'est implémenté : un signal sans payload produit une erreur de format ou de
-CRC. Les données sont lues dans l'ordre des blocs et des coefficients AC.
+Extraction assumes that embedding starts at the first sample and that the same
+block configuration is used. No synchronisation search is implemented.
 
-Le format v1, encore lu par `decode`, opérait sur le flux **entrelacé** L/R
-avec `Q = 16` fixe. Un bloc stéréo y mélangeait 32 trames des deux canaux, ce
-qui n'a pas de sens pour une transformée fréquentielle. Le format v2 corrige ce
-point.
+Format version 1, still read by `decode`, worked on the **interleaved** L/R
+stream with a fixed `Q = 16`. A stereo block then mixed 32 frames of both
+channels, which is meaningless for a frequency transform. Format version 2
+fixes this.
 
-Conséquence mesurée (test `version_2_survives_24_to_16_bit_conversion`) :
-avec un pas relatif, la conversion d'un fichier v2 de 24 à 16 bits par
-division par 256 et arrondi divise les coefficients par 256. Le pas devient
-alors exactement `Q = 16`, celui qu'attend le décodeur en 16 bits, et l'erreur
-d'arrondi (environ 4) reste sous `Q/2`. Le payload est récupéré. Avec le
-format v1 (`Q = 16` en 24 bits), cette conversion détruisait le payload. La
-conversion stéréo vers mono (moyenne L/R) détruit toujours le payload, car les
-deux canaux portent des bits différents.
+Measured consequence (test `version_2_survives_24_to_16_bit_conversion`): with
+a relative step, converting a version 2 file from 24 to 16 bits (division by
+256 and rounding) divides the coefficients by 256. The step becomes exactly
+`Q = 16`, the one a 16-bit decoder expects, and the rounding error (at most 4)
+stays below `Q/2`, so the payload is recovered. With format version 1
+(`Q = 16` in 24 bits), this conversion destroyed the payload.
 
-## Métriques de qualité
+## Quality metrics
 
-La commande `compare` calcule sur le préfixe commun de deux signaux PCM de même
-format :
+`compare` computes, on the common prefix of two PCM signals of the same
+format:
 
-- `MSE = (1/N) * somme_{i=0}^{N-1} (y[i] - x[i])^2` ;
-- `SNR = 10 * log10(somme x[i]^2 / somme (y[i] - x[i])^2)` en dB ;
-- différence de niveau = `20 * log10(RMS(y) / RMS(x))` en dB ;
-- erreur absolue maximale.
+- `MSE = (1/N) * sum_{i=0}^{N-1} (y[i] - x[i])^2`;
+- `SNR = 10 * log10(sum x[i]^2 / sum (y[i] - x[i])^2)` in dB;
+- level difference `= 20 * log10(RMS(y) / RMS(x))` in dB;
+- maximum absolute error.
 
-Ces métriques mesurent l'erreur d'échantillon. Elles ne représentent pas la
-qualité perçue et ne tiennent pas compte de l'alignement temporel au-delà du
-préfixe commun. Un SNR infini est affiché lorsque l'erreur est nulle.
+These metrics measure sample error. They do not represent perceived quality,
+and they average over the whole file: since only the first blocks carry bits,
+a short message gives a high SNR even though the modified blocks are locally
+much more distorted. An infinite SNR is printed when the error is zero.
 
-## Transformée de Fourier par blocs
+## Block Fourier transform (experimental)
 
-Une méthode expérimentale utilise une FFT complexe par blocs rectangulaires non
-recouvrants. Les coefficients indépendants d'un signal réel sont les bins
-`1..=N/2`. L'insertion modifie la partie réelle de chaque bin sélectionné et
-de son conjugué, avec le même pas `Q = 16` et la même règle QIM. Seuls les
-blocs complets sont utilisés. Le payload de test utilise l'identifiant
-d'algorithme `1` (`BlockFft`). Cette méthode n'est accessible que par l'API ;
-elle n'est pas utilisée par la CLI. La partie imaginaire est conservée
-pour préserver la symétrie conjuguée. La capacité est de `N/2` bits par bloc,
-soit 32 bits pour `N = 64`, contre 63 bits pour la DCT.
+An experimental method uses a complex FFT on non-overlapping rectangular
+blocks. The independent coefficients of a real signal are bins `1..=N/2`.
+Embedding changes the real part of each selected bin and of its conjugate,
+with the same step `Q = 16` and the same QIM rule; the imaginary part is kept
+to preserve conjugate symmetry. Only complete blocks are used. The test
+payload uses algorithm id `1` (`BlockFft`). The capacity is `N/2` bits per
+block, 32 bits for `N = 64`, against 63 for the DCT. Reconstruction takes the
+real part of the inverse FFT divided by `N`.
 
-La reconstruction prend la partie réelle de la FFT inverse et divise par `N`.
-La méthode est moins dense et n'a pas été évaluée pour la robustesse ou la
-qualité perçue.
+This method is only reachable through the API, not through the CLI, and has
+not been evaluated for robustness or perceived quality.
 
 ## MP3
 
-Le module `freqveil::mp3` (feature Cargo `mp3`, désactivée par défaut) utilise
-`rusty_mp3` 1.2.2 pour encoder et décoder le MP3 (MPEG-1/2/2.5 Layer III).
-L'encodage convertit les échantillons PCM entiers en `f32` dans `[-1, 1]`,
-encode en CBR, puis le décodage restitue des échantillons `f32`. La conversion
-retourne du PCM entier.
+`freqveil::mp3` (Cargo feature `mp3`, disabled by default) uses `rusty_mp3`
+1.2.2 to encode and decode MP3 (MPEG-1/2/2.5 Layer III). Integer PCM samples
+are converted to `f32` in `[-1, 1]`, encoded in CBR, decoded back to `f32` and
+converted to integer PCM.
 
-La compression MP3 modifie le signal et la longueur : le décodeur restitue
-d'abord le délai de l'encodeur, puis le signal, complété jusqu'à un nombre
-entier de trames MP3. Le décodage peut dépasser la pleine échelle : les
-échantillons sont saturés et comptés. Le laboratoire compense le délai par
-intercorrélation (voir ci-dessous). Avec `rusty_mp3` 1.2.2, le délai mesuré est
-de **2209 trames** à 128 et 64 kbps, stable d'un essai à l'autre.
+MP3 changes the signal and its length: the decoder first outputs the encoder
+delay, then the signal, padded to a whole number of MP3 frames. Decoding may
+overshoot full scale; such samples are clipped and counted. The laboratory
+compensates the delay by cross-correlation (see below). With `rusty_mp3`
+1.2.2, the measured delay is **2209 frames** at 128 and 64 kbps, stable across
+runs.
 
-## Robustesse mesurée
+## Measured robustness
 
-Le module `freqveil::robustness` mesure la vraie chaîne v2
-(`pipeline::encode`) : conteneur chiffré, cadre v2, QIM par canal. Pour chaque
-transformation, il donne :
+`freqveil::robustness` measures the real version 2 chain (`pipeline::encode`):
+encrypted container, version 2 frame, per-channel QIM. For each transform it
+reports:
 
-- le BER sur les bits du cadre (en-tête compris), relus par
-  `pipeline::extract_v2_bits` ;
-- la récupération des données, c'est-à-dire `pipeline::decode` renvoie
-  exactement les données d'origine ;
-- le nombre d'échantillons saturés et, pour le MP3, le délai compensé.
+- the bit error rate (BER) on the frame bits (header included), read back by
+  `pipeline::extract_v2_bits`;
+- recovery: whether `pipeline::decode` returns exactly the original data;
+- the number of clipped samples and, for MP3, the compensated delay.
 
-Une transformation qui échoue est signalée comme erreur, avec un BER
-« n/a » : aucune valeur par défaut n'est inventée.
+A transform that fails is reported as an error with a BER of "n/a": no default
+value is invented.
 
-**Compensation du délai.** Le délai est le décalage `0..=4096` trames qui
-maximise l'intercorrélation du premier canal sur 16 384 trames au plus. La
-sortie est ensuite coupée à la longueur d'origine. Ce calcul utilise le signal
-de référence, qu'un vrai destinataire n'a pas : les résultats MP3 sont donc un
-**cas favorable**. Le décodeur `freqveil decode` ne compense aucun délai.
+**Delay compensation.** The delay is the lag in `0..=4096` frames that
+maximises the cross-correlation of the first channel over at most 16,384
+frames. The output is then cut to the original length. This uses the
+reference signal, which a real receiver does not have, so the MP3 results are
+a **best case**. `freqveil decode` compensates no delay.
 
-Mesures obtenues avec `cargo run --release --example robustness --features mp3`
-sur deux signaux synthétiques de 8192 trames, 16 bits, 48 kHz (`Q = 16`) :
-un mono, et un stéréo dont les canaux diffèrent (fréquences, phases et niveaux
-distincts). Payload : 15 octets, soit 856 bits de cadre. Le sel et le nonce
-sont aléatoires, donc les bits du cadre changent à chaque essai : le tableau
-donne l'intervalle observé sur 5 essais. Aucun échantillon n'a été saturé.
+Measured with `cargo run --release --example robustness --features mp3` on two
+synthetic signals of 8192 frames, 16 bits, 48 kHz (`Q = 16`): one mono, one
+stereo whose channels differ (distinct frequencies, phases and levels).
+Payload: 15 bytes, that is 856 frame bits. The salt and nonce are random, so
+the frame bits change on every run: the table gives the range observed over 5
+runs. No sample was clipped.
 
-| Transformation | BER mono | Récupéré (mono) | BER stéréo | Récupéré (stéréo) |
+| Transform | BER mono | Recovered (mono) | BER stereo | Recovered (stereo) |
 | --- | ---: | --- | ---: | --- |
-| Volume ×0,5 | 0,27 à 0,30 | non | 0,27 à 0,29 | non |
-| Volume ×2,0 | 0,33 à 0,35 | non | 0,34 à 0,36 | non |
-| Bruit additif, amplitude 1 | 0 | oui (5/5) | 0 | oui (5/5) |
-| Bruit additif, amplitude 5 | 0,005 à 0,008 | non | 0,005 à 0,006 | non |
-| Quantification 12 bits | 0,067 à 0,079 | non | 0,074 à 0,095 | non |
-| Quantification 8 bits | 0,48 à 0,51 | non | 0,47 à 0,52 | non |
-| Troncature à 4096 échantillons | 0 | oui (5/5) | 0 | oui (5/5) |
-| Recadrage 1024..5120 | 0,41 à 0,43 | non | 0,38 à 0,41 | non |
-| Rééchantillonnage ×0,5 | 0,45 à 0,50 | non | 0,43 à 0,49 | non |
-| Rééchantillonnage ×2,0 | 0,44 à 0,46 | non | 0,43 à 0,48 | non |
-| Conversion mono | 0 (sans effet) | oui (5/5) | 0,42 à 0,44 | non |
-| Conversion stéréo | 0,35 à 0,39 | non | 0 (sans effet) | oui (5/5) |
-| MP3 128 kbps, délai compensé | 0,030 à 0,054 | non | 0,35 à 0,39 | non |
-| MP3 64 kbps, délai compensé | 0,23 à 0,30 | non | 0,41 à 0,44 | non |
+| Volume ×0.5 | 0.27 to 0.30 | no | 0.27 to 0.29 | no |
+| Volume ×2.0 | 0.33 to 0.35 | no | 0.34 to 0.36 | no |
+| Additive noise, amplitude 1 | 0 | yes (5/5) | 0 | yes (5/5) |
+| Additive noise, amplitude 5 | 0.005 to 0.008 | no | 0.005 to 0.006 | no |
+| Requantization to 12 bits | 0.067 to 0.079 | no | 0.074 to 0.095 | no |
+| Requantization to 8 bits | 0.48 to 0.51 | no | 0.47 to 0.52 | no |
+| Truncation to 4096 samples | 0 | yes (5/5) | 0 | yes (5/5) |
+| Crop 1024..5120 | 0.41 to 0.43 | no | 0.38 to 0.41 | no |
+| Resampling ×0.5 | 0.45 to 0.50 | no | 0.43 to 0.49 | no |
+| Resampling ×2.0 | 0.44 to 0.46 | no | 0.43 to 0.48 | no |
+| Conversion to mono | 0 (no-op) | yes (5/5) | 0.42 to 0.44 | no |
+| Conversion to stereo | 0.35 to 0.39 | no | 0 (no-op) | yes (5/5) |
+| MP3 128 kbps, delay compensated | 0.030 to 0.054 | no | 0.35 to 0.39 | no |
+| MP3 64 kbps, delay compensated | 0.23 to 0.30 | no | 0.41 to 0.44 | no |
 
-Précautions de lecture :
+How to read it:
 
-- Le cadre transporte un texte chiffré, donc des bits quasi aléatoires : un BER
-  proche de 0,5 correspond au hasard, pas à une récupération partielle.
-- Sans code correcteur, une seule erreur de bit suffit à faire échouer le
-  CRC-32 ou le tag GCM. Un BER faible mais non nul (bruit d'amplitude 5,
-  MP3 128 kbps en mono) donne donc « non récupéré ».
-- L'ancienne valeur MP3 de 0,3992 venait d'un délai non compensé : le décodeur
-  lisait le délai de l'encodeur et rendait des bits tous nuls. Elle ne mesurait
-  pas le codec.
-- La conversion stéréo vers mono est maintenant mesurée sur un vrai signal
-  stéréo : le mélange des deux canaux détruit la parité QIM (BER proche du
-  hasard). Le format v2 traite les canaux séparément et ne survit pas à un
-  mélange.
-- Le MP3 stéréo est bien plus destructeur que le MP3 mono au même débit ; la
-  cause (stéréo jointe, répartition du débit) n'a pas été analysée.
-- `ResampleNearest` est un rééchantillonnage par plus proche voisin, sans
-  filtrage. Ce n'est pas un rééchantillonneur réaliste.
+- The frame carries ciphertext, so its bits are close to uniformly random: a
+  BER near 0.5 is chance, not partial recovery.
+- Without an error-correcting code, a single wrong bit breaks the CRC-32 or
+  the GCM tag. A low but non-zero BER (noise of amplitude 5, MP3 128 kbps in
+  mono) therefore means "not recovered".
+- The former MP3 value of 0.3992 came from an uncompensated delay: the
+  decoder read the encoder delay and returned all-zero bits. It did not
+  measure the codec.
+- The stereo-to-mono conversion is measured on a real stereo signal: mixing
+  the channels destroys the QIM parity (BER near chance). Format version 2
+  processes channels separately and does not survive a down-mix.
+- Stereo MP3 is much more destructive than mono MP3 at the same bitrate; the
+  cause (joint stereo, bit allocation) has not been analysed.
+- `ResampleNearest` is nearest-neighbour resampling without filtering, not a
+  realistic resampler.
 
-Ces résultats montrent que la QIM à pas fixe n'est pas invariante à
-l'échelle, n'est pas robuste au rééchantillonnage, au recadrage, au mélange
-des canaux ni au MP3, et survit à un bruit faible et à la troncature lorsque le
-payload tient dans le préfixe conservé. Ce sont des mesures sur un jeu de test,
-pas une promesse.
+These results show that fixed-step QIM is not scale invariant and does not
+survive resampling, cropping, channel mixing or MP3. It survives very small
+noise and truncation when the payload fits in the kept prefix. They are
+measurements on a test set, not a promise.
 
-## Performances mesurées
+## Measured performance
 
-Le pipeline ne transforme que les blocs utiles. `encode` analyse et resynthétise
-les `ceil(bits / 63)` premiers blocs, répartis entre les canaux, et copie les
-autres échantillons tels quels. Les tests garantissent que ces échantillons
-sont identiques au bit près. `decode` lit d'abord les blocs de l'en-tête
-(16 octets, soit 3 blocs), puis seulement ceux du cadre annoncé. Le coût dépend
-donc de la taille du payload, et non de la durée du fichier.
+The pipeline only transforms the useful blocks. `encode` analyses and
+resynthesises the first `ceil(bits / 63)` blocks, spread over the channels,
+and copies the other samples unchanged; tests check that those samples are
+bit-identical. `decode` first reads the header blocks (16 bytes, 3 blocks),
+then only the blocks of the announced frame. The cost therefore depends on the
+payload size, not on the file length.
 
-Mesures de bout en bout de la CLI sur un WAV stéréo 16 bits de 5 minutes à
-44,1 kHz (50 Mio, 26,5 M échantillons), avec un message de 15 octets, en build
-release. Le pic RSS est mesuré par `wait4`, sur 3 essais :
+End-to-end CLI measurements on a 5-minute stereo 16-bit WAV at 44.1 kHz
+(50 MiB, 26.5 M samples) with a 15-byte message, release build. The peak RSS
+is measured with `wait4`, over 3 runs:
 
-| Commande | Avant (commit du lot B) | Après | Pic RSS avant | Pic RSS après |
+| Command | Before (lot B commit) | After | Peak RSS before | Peak RSS after |
 | --- | ---: | ---: | ---: | ---: |
-| `encode` | 3,0 à 3,3 s | 0,77 à 0,89 s | 1 140 Mio | 206 Mio |
-| `decode` | 1,0 à 1,3 s | 0,50 à 0,58 s | 432 Mio | 124 Mio |
-| `analyze` | 0,48 s | 0,49 s | 104 Mio | 104 Mio |
+| `encode` | 3.0 to 3.3 s | 0.77 to 0.89 s | 1,140 MiB | 206 MiB |
+| `decode` | 1.0 to 1.3 s | 0.50 to 0.58 s | 432 MiB | 124 MiB |
+| `analyze` | 0.48 s | 0.49 s | 104 MiB | 104 MiB |
 
-`cargo run --release --example pipeline_bench` mesure le pipeline seul, sur le
-même signal en mémoire : `encode` environ 93 ms, dont environ 36 ms pour
-Argon2id ; extraction sans mot de passe environ 24 µs ; déchiffrement environ
-36 ms. Le temps restant de la CLI vient de la lecture et de l'écriture WAV
-(`hound`, environ 0,5 s pour 50 Mio). C'est désormais le poste dominant. Ces
-valeurs dépendent de la machine : ce sont des mesures, pas des garanties.
+`cargo run --release --example pipeline_bench` measures the pipeline alone on
+the same signal in memory: `encode` about 93 ms, of which about 36 ms is
+Argon2id; extraction without password about 24 µs; decryption about 36 ms. The
+rest of the CLI time is WAV reading and writing (`hound`, about 0.5 s for
+50 MiB), now the dominant cost. These values depend on the machine: they are
+measurements, not guarantees.
 
-## Limites
+## Limitations
 
-- La DCT est appliquée indépendamment à chaque bloc ; ce n'est pas une MDCT.
-- La sélection des coefficients est fixe (tous les AC) et n'est pas optimisée
-  pour la qualité perçue.
-- La QIM à pas fixe n'est pas invariante à l'échelle, ni robuste au
-  rééchantillonnage ou au recadrage.
-- La FFT expérimentale a une capacité plus faible et n'a pas été évaluée pour
-  la robustesse.
-- La compression MP3 a été testée avec `rusty_mp3`, délai compensé : le
-  payload n'est pas récupéré avec la QIM à pas fixe actuelle, même à 128 kbps
-  en mono où le BER descend à environ 4 %.
-- La conversion stéréo vers mono détruit le payload v2.
-- Aucun profil `quality`, `balanced` ou `robust` n'est encore défini avec un
-  comportement mesuré.
+- The DCT is applied to each block independently; it is not an MDCT.
+- The coefficient selection is fixed (all AC) and not optimised for perceived
+  quality.
+- Fixed-step QIM is not scale invariant, nor robust to resampling or cropping.
+- The experimental FFT has a lower capacity and has not been evaluated for
+  robustness.
+- MP3 compression was tested with `rusty_mp3`, delay compensated: the payload
+  is not recovered with the current fixed-step QIM, even at 128 kbps in mono
+  where the BER drops to about 4 %.
+- The stereo-to-mono conversion destroys the version 2 payload.
+- No `quality`, `balanced` or `robust` profile with measured behaviour exists
+  yet.
