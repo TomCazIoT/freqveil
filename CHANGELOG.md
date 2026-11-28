@@ -4,6 +4,13 @@ Notable changes to the project are recorded here.
 
 ## [Unreleased]
 
+### Test samples
+
+- New `samples/` folder: five real recordings from Wikimedia Commons (four
+  CC0, one CC BY 3.0) in mono and stereo, 24 to 48 kHz, with licences,
+  attribution and SHA-1 checksums in `samples/README.md`. Each one was encoded
+  at full capacity and decoded successfully.
+
 ### Documentation
 
 - The whole documentation is now in English.

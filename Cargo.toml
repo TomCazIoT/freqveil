@@ -11,6 +11,8 @@ categories = ["command-line-utilities", "multimedia::audio", "cryptography"]
 license = "MIT"
 repository = "https://github.com/TomCazIoT/freqveil"
 readme = "README.md"
+# Test recordings stay in the Git repository but are not shipped on crates.io.
+exclude = ["samples/"]
 
 [features]
 default = []

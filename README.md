@@ -74,6 +74,9 @@ freqveil compare --original music.wav --modified secret.wav
 freqveil decode -i secret.wav -o message.txt --password-prompt
 ```
 
+Real Creative Commons recordings (speech, birdsong, drums, guitar) to test
+with are in [`samples/`](samples/README.md), with their licences.
+
 ## Usage
 
 ```sh
@@ -265,6 +268,7 @@ lossless; MP3 changes the signal and, as measured, erases the payload.
 | [`docs/ALGORITHMS.md`](docs/ALGORITHMS.md) | Mathematics, parameters and measurements |
 | [`docs/SECURITY.md`](docs/SECURITY.md) | Threat model, cryptography, limits |
 | [`docs/AUDIT.md`](docs/AUDIT.md) | Code audit and remediation status |
+| [`samples/README.md`](samples/README.md) | Test recordings and their Creative Commons licences |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | Workflow and quality commands |
 | [`CHANGELOG.md`](CHANGELOG.md) | Notable changes |
 
