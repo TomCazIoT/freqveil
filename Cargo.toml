@@ -1,0 +1,42 @@
+[package]
+name = "freqveil"
+version = "1.0.0"
+edition = "2021"
+# Measured minimum: `aes` 0.9 needs 1.89 (the code itself needs 1.88 for
+# `as_chunks`). Checked by the `msrv` CI job.
+rust-version = "1.89"
+description = "Audio steganography laboratory: hide encrypted data (Argon2id, AES-256-GCM) in WAV files with DCT/QIM"
+keywords = ["steganography", "audio", "wav", "encryption", "dct"]
+categories = ["command-line-utilities", "multimedia::audio", "cryptography"]
+license = "MIT"
+repository = "https://github.com/TomCazIoT/freqveil"
+readme = "README.md"
+# Test recordings stay in the Git repository but are not shipped on crates.io.
+exclude = ["samples/"]
+
+[features]
+default = []
+# MP3 round trip for the robustness laboratory only. The CLI never reads or
+# writes MP3, so this decoder/encoder is left out of the default build.
+mp3 = ["dep:rusty_mp3"]
+
+[dependencies]
+aes-gcm = { version = "=0.11.1", features = ["zeroize"] }
+argon2 = { version = "=0.6.0", features = ["zeroize"] }
+clap = { version = "4.5", features = ["derive"] }
+crc32fast = "=1.5.6"
+getrandom = "=0.4.3"
+hound = "=3.5.1"
+rpassword = "=7.5.5"
+rustdct = "=0.7.1"
+rustfft = "=6.4.1"
+rusty_mp3 = { version = "=1.2.2", optional = true }
+thiserror = "2.0"
+zeroize = "1.8"
+
+[dev-dependencies]
+proptest = { version = "1.5", default-features = false, features = ["std"] }
+tempfile = "3.10"
+
+[lints.rust]
+unsafe_code = "forbid"
