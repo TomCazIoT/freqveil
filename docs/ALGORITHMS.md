@@ -1,3 +1,8 @@
+---
+title: "Algorithms: DCT, QIM and measured robustness"
+description: "Exact conventions of the orthonormal DCT, QIM embedding parameters, distortion metrics and measured robustness of freqveil (noise, volume, resampling, MP3)."
+---
+
 # Algorithms
 
 ## Scope

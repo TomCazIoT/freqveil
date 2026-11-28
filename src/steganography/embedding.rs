@@ -72,7 +72,7 @@ pub(crate) fn qim_extract(coefficient: f64, step: f64) -> u8 {
 
 /// Number of usable coefficient bits for a signal and block configuration.
 ///
-/// Only complete blocks are counted; see [`full_block_count`].
+/// Only complete blocks are counted: a final partial block cannot carry bits.
 pub fn embedding_capacity(
     samples: &[f64],
     config: BlockDctConfig,

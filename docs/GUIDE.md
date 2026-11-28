@@ -1,3 +1,8 @@
+---
+title: "Audio steganography explained: a detailed guide"
+description: "Learn audio steganography from scratch: digital audio, the DCT, quantization index modulation, AES-GCM and Argon2id, with worked numbers and exercises."
+---
+
 # Understanding freqveil: a detailed guide
 
 This guide explains, from scratch, everything `freqveil` does: digital audio,

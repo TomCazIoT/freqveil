@@ -2,7 +2,22 @@
 
 Notable changes to the project are recorded here.
 
-## [Unreleased]
+## [1.1.0] - 2026-11-28
+
+### Discoverability
+
+- GitHub Pages site built from `docs/`: `docs/_config.yml` (Cayman theme,
+  `jekyll-seo-tag`, `jekyll-sitemap`), landing page `docs/index.md`,
+  `docs/robots.txt`, and a title and description in the front matter of every
+  documentation page.
+- Crate-level documentation in `src/lib.rs` (docs.rs landing page) with a
+  tested example.
+- `Cargo.toml`: `homepage`, `documentation`, docs.rs built with all features.
+- `CITATION.cff` for the GitHub "Cite this repository" button.
+- Social preview image `docs/assets/social-preview.png` (1280×640), built
+  from real command output by `scripts/make_social_preview.py`; used as the
+  site's Open Graph image and at the top of the README.
+- Version 1.1.0: first release writing embedded format version 2.
 
 ### Test samples
 
