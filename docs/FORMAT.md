@@ -1,3 +1,8 @@
+---
+title: "Embedded binary format"
+description: "Byte-level description of the data freqveil hides in WAV audio: frame header, encrypted container, bit layout, capacity formula and versions."
+---
+
 # Embedded format
 
 ## Overview

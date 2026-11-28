@@ -11,6 +11,9 @@ audio distortion and robustness of the result. The hidden data is
 **quantization index modulation (QIM)** in the **DCT coefficients** of the
 audio signal.
 
+Website: [tomcaziot.github.io/freqveil](https://tomcaziot.github.io/freqveil/) ·
+API documentation: [docs.rs/freqveil](https://docs.rs/freqveil)
+
 It is an experimental laboratory for learning and research, not a promise of
 undetectable communication: see [Known limitations](#known-limitations).
 
@@ -289,8 +292,8 @@ minimum Rust version job (1.89).
 
 ## Status
 
-The crate version is 1.0.0. The embedded format moved to version 2 after that
-release (see `CHANGELOG.md`); version 1 files are still decoded. Future work
+The crate version is 1.1.0, which writes embedded format version 2 (see
+`CHANGELOG.md`); version 1 files are still decoded. Future work
 includes measured profiles, error correction, synchronisation and robustness
 to lossy compression.
 

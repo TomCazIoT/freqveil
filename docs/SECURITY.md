@@ -1,3 +1,8 @@
+---
+title: "Security model and cryptography"
+description: "Threat model of freqveil: Argon2id key derivation, AES-256-GCM authenticated encryption, memory wiping and the limits of audio steganography."
+---
+
 # Security
 
 ## Threat model

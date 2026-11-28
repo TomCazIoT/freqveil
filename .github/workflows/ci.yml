@@ -33,6 +33,11 @@ jobs:
       # `--all-targets` does not run documentation tests.
       - name: Run documentation tests
         run: cargo test --doc --all-features
+      # Broken intra-doc links would show on docs.rs.
+      - name: Build documentation
+        run: cargo doc --no-deps --all-features
+        env:
+          RUSTDOCFLAGS: -D warnings
       - name: Build release binary
         run: cargo build --release
 

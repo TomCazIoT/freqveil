@@ -1,6 +1,6 @@
 [package]
 name = "freqveil"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2021"
 # Measured minimum: `aes` 0.9 needs 1.89 (the code itself needs 1.88 for
 # `as_chunks`). Checked by the `msrv` CI job.
@@ -10,9 +10,15 @@ keywords = ["steganography", "audio", "wav", "encryption", "dct"]
 categories = ["command-line-utilities", "multimedia::audio", "cryptography"]
 license = "MIT"
 repository = "https://github.com/TomCazIoT/freqveil"
+homepage = "https://tomcaziot.github.io/freqveil/"
+documentation = "https://docs.rs/freqveil"
 readme = "README.md"
 # Test recordings stay in the Git repository but are not shipped on crates.io.
 exclude = ["samples/"]
+
+[package.metadata.docs.rs]
+# Document the optional `mp3` module too.
+all-features = true
 
 [features]
 default = []

@@ -1,3 +1,8 @@
+---
+title: "Code audit report"
+description: "Correctness, security and performance audit of freqveil, with the remediation status of every finding."
+---
+
 # Audit report: `freqveil` 1.0.0 (branch `First_Draft`, commit 82f382f)
 
 > **Status on 2026-11-28:**

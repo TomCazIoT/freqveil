@@ -1,0 +1,21 @@
+# GitHub Pages configuration (Settings > Pages > branch `main`, folder `/docs`).
+title: freqveil
+description: >-
+  Open-source audio steganography in Rust: hide a message or a file inside a
+  WAV file, encrypted with AES-256-GCM and Argon2id, embedded by QIM in DCT
+  coefficients.
+url: https://tomcaziot.github.io
+baseurl: /freqveil
+lang: en
+theme: jekyll-theme-cayman
+plugins:
+  - jekyll-seo-tag
+  - jekyll-sitemap
+author: TomCazIoT
+github:
+  repository_url: https://github.com/TomCazIoT/freqveil
+social:
+  name: freqveil
+  links:
+    - https://github.com/TomCazIoT/freqveil
+    - https://crates.io/crates/freqveil

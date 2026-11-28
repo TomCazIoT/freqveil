@@ -1,3 +1,8 @@
+---
+title: "Architecture of the Rust code"
+description: "Modules, data flow and design decisions of freqveil, an audio steganography tool and library written in Rust."
+---
+
 # Architecture
 
 ## Overview

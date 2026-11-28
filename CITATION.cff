@@ -1,0 +1,25 @@
+cff-version: 1.2.0
+message: "If you use freqveil in your work, please cite it as below."
+title: "freqveil: audio steganography in Rust"
+abstract: >-
+  Open-source command-line tool and Rust library that hides encrypted data
+  (AES-256-GCM, Argon2id) in WAV PCM audio by quantization index modulation in
+  block DCT coefficients, with exact capacity reporting and measured
+  distortion and robustness.
+type: software
+authors:
+  - alias: TomCazIoT
+version: 1.1.0
+date-released: 2026-11-28
+license: MIT
+repository-code: "https://github.com/TomCazIoT/freqveil"
+url: "https://tomcaziot.github.io/freqveil/"
+keywords:
+  - steganography
+  - audio steganography
+  - information hiding
+  - quantization index modulation
+  - discrete cosine transform
+  - AES-GCM
+  - Argon2
+  - Rust
