@@ -22,6 +22,15 @@ Notable changes to the project are recorded here.
 - `jekyll-relative-links` declared in `docs/_config.yml`; the list of
   documentation pages lives in `doc_pages` there.
 
+### Tests
+
+- Fixed an intermittent CI failure (`overwrite_requires_force`): the CLI
+  refuses an existing output before reading standard input, so the test could
+  write the password into a closed pipe and panic on `BrokenPipe`. The
+  password helpers of `tests/cli_encode_decode.rs`, `tests/cli_analyze.rs`
+  and `tests/regression.rs` now accept a broken pipe and still fail on any
+  other write error; the exit status is checked as before.
+
 ## [1.1.0] - 2026-11-28
 
 ### Discoverability
