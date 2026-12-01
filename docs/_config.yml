@@ -7,17 +7,26 @@ description: >-
 url: https://tomcaziot.github.io
 baseurl: /freqveil
 lang: en
+# No remote theme: the site uses its own layouts (`_layouts/`), includes and
+# stylesheet (`assets/css/site.css`), with no external font or script.
+markdown: kramdown
+kramdown:
+  input: GFM
+  syntax_highlighter: rouge
 # Open Graph / Twitter card image: jekyll-seo-tag only reads `image` from the
-# page, so it is set as a default for every page.
+# page, so it is set as a default for every page. Every page uses the
+# documentation layout unless its front matter says otherwise.
 defaults:
   - scope:
       path: ""
     values:
       image: /assets/social-preview.png
-theme: jekyll-theme-cayman
+      layout: default
 plugins:
   - jekyll-seo-tag
   - jekyll-sitemap
+  # Turns links such as `GUIDE.md` into links to the rendered page.
+  - jekyll-relative-links
 author: TomCazIoT
 github:
   repository_url: https://github.com/TomCazIoT/freqveil
@@ -26,3 +35,23 @@ social:
   links:
     - https://github.com/TomCazIoT/freqveil
     - https://crates.io/crates/freqveil
+# Documentation pages listed in the navigation, in this order.
+doc_pages:
+  - path: GUIDE.md
+    label: Guide
+    blurb: Digital audio, the DCT, QIM and the cryptography explained from scratch, with worked numbers and exercises.
+  - path: ALGORITHMS.md
+    label: Algorithms
+    blurb: Exact transform conventions, QIM parameters and the measured robustness table.
+  - path: FORMAT.md
+    label: Format
+    blurb: Every byte of what is hidden in the sound, versions and compatibility.
+  - path: SECURITY.md
+    label: Security
+    blurb: Threat model, Argon2id and AES-256-GCM, memory wiping, and the limits.
+  - path: ARCHITECTURE.md
+    label: Architecture
+    blurb: Modules and data flow of the Rust code, and the design decisions.
+  - path: AUDIT.md
+    label: Audit
+    blurb: The code review that shaped the current version, and its remediation status.

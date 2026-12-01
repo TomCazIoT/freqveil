@@ -2,6 +2,26 @@
 
 Notable changes to the project are recorded here.
 
+## [Unreleased]
+
+### Website
+
+- New design for the GitHub Pages site, replacing the Cayman theme with the
+  site's own layouts (`docs/_layouts/`, `docs/_includes/`) and stylesheet
+  (`docs/assets/css/site.css`). Dark and light colour schemes follow the
+  visitor's system setting; no external font or script is loaded.
+- Landing page `docs/index.html` (was `docs/index.md`): animated hero, replay
+  of the real terminal session shown in the social preview, the pipeline in
+  six steps, figures labelled as computed or measured, the measured
+  robustness table summarised as recovered / lost, and an interactive QIM lab
+  that embeds a typed message in the DCT coefficients of a synthetic 16-bit
+  signal with the format v2 rule (no encryption in the browser), with a
+  selectable step and added noise.
+- Documentation pages: navigation sidebar, "On this page" list built from the
+  headings, copy buttons on code blocks, link to edit the page on GitHub.
+- `jekyll-relative-links` declared in `docs/_config.yml`; the list of
+  documentation pages lives in `doc_pages` there.
+
 ## [1.1.0] - 2026-11-28
 
 ### Discoverability

@@ -1,0 +1,326 @@
+---
+layout: home
+title: "freqveil: audio steganography in Rust"
+description: "Hide an encrypted message or file in a WAV audio file. Open-source Rust tool: AES-256-GCM, Argon2id, QIM in DCT coefficients, measured robustness."
+permalink: /
+---
+
+<!-- ───────────────────────── Hero ───────────────────────── -->
+<section class="hero">
+  <canvas class="hero__canvas" id="hero-canvas" aria-hidden="true"></canvas>
+  <div class="hero__inner wrap">
+    <p class="eyebrow"><span class="pulse" aria-hidden="true"></span> Audio steganography · Rust · MIT</p>
+    <h1 class="hero__title">Hide encrypted data<br><span class="grad">inside the sound.</span></h1>
+    <p class="hero__lead">
+      <strong>freqveil</strong> is a command-line tool and Rust library that
+      encrypts a message or a file with <b>AES-256-GCM</b> (key from
+      <b>Argon2id</b>), then writes it into the <b>DCT coefficients</b> of a
+      <b>WAV</b> recording by quantization index modulation. It tells you
+      exactly how much fits, and measures what the embedding costs.
+    </p>
+    <div class="hero__cta">
+      <a class="btn btn--primary" href="#install">Get started</a>
+      <a class="btn" href="#demo">Play with the QIM demo</a>
+      <a class="btn btn--ghost" href="{{ site.github.repository_url }}">View source</a>
+    </div>
+    <div class="install" id="install">
+      <span class="install__prompt" aria-hidden="true">$</span>
+      <code id="install-cmd">cargo install --git https://github.com/TomCazIoT/freqveil</code>
+      <button class="install__copy" type="button" data-copy="install-cmd" aria-label="Copy the install command">Copy</button>
+    </div>
+    <p class="hero__note">Rust 1.89 or newer · works offline · no <code>unsafe</code> code</p>
+  </div>
+</section>
+
+<!-- ───────────────────────── Terminal ───────────────────────── -->
+<section class="section section--tight">
+  <div class="wrap">
+    <div class="term" id="term" role="img" aria-label="Terminal session: analyze, encode and decode a message in guitar_chords.wav">
+      <div class="term__bar">
+        <span class="dot dot--r"></span><span class="dot dot--y"></span><span class="dot dot--g"></span>
+        <span class="term__title">freqveil — samples/guitar_chords.wav</span>
+        <button class="term__replay" type="button" id="term-replay" aria-label="Replay the terminal session">↻ Replay</button>
+      </div>
+      <pre class="term__body" id="term-body"><span class="t-cmd"><span class="t-ps">$</span> freqveil analyze -i guitar_chords.wav</span>
+<span class="t-out">complete blocks: 8298 per channel x 2 channel(s)</span>
+<span class="t-out">net user data: 130601 bytes (127.54 KiB)</span>
+<span class="t-cmd"><span class="t-ps">$</span> freqveil encode -i guitar_chords.wav -o secret.wav --message "Meet at 10pm" --password-stdin</span>
+<span class="t-out">encoded 12 bytes of user data (832 embedded bits, 1045548 available) into secret.wav</span>
+<span class="t-ok">verified: payload extracted from the written PCM samples</span>
+<span class="t-cmd"><span class="t-ps">$</span> freqveil decode -i secret.wav -o message.txt --password-stdin</span>
+<span class="t-out">decoded 12 bytes (format v2) to message.txt</span>
+<span class="t-cmd"><span class="t-ps">$</span> cat message.txt</span>
+<span class="t-msg">Meet at 10pm</span></pre>
+    </div>
+    <p class="caption">A selection of the verbatim output of a real run on <code>samples/guitar_chords.wav</code>, a Creative Commons recording shipped in the repository.</p>
+  </div>
+</section>
+
+<!-- ───────────────────────── Stats ───────────────────────── -->
+<section class="section section--tight">
+  <div class="wrap stats">
+    <div class="stat">
+      <span class="stat__value">10.6 <small>KiB/s</small></span>
+      <span class="stat__label">of hidden data per second of 44.1 kHz stereo</span>
+      <span class="tag tag--calc">computed</span>
+    </div>
+    <div class="stat">
+      <span class="stat__value">63 <small>bits</small></span>
+      <span class="stat__label">per 64-sample block, per channel: one per AC coefficient</span>
+      <span class="tag tag--calc">by design</span>
+    </div>
+    <div class="stat">
+      <span class="stat__value">92 <small>bytes</small></span>
+      <span class="stat__label">of fixed overhead: frame, salt, nonce, Argon2id parameters, tag</span>
+      <span class="tag tag--calc">format v2</span>
+    </div>
+    <div class="stat">
+      <span class="stat__value">≈ 80 <small>dB</small></span>
+      <span class="stat__label">SNR on a 3 s test signal with a 12-byte message. Audibility not measured.</span>
+      <span class="tag tag--meas">measured</span>
+    </div>
+  </div>
+</section>
+
+<!-- ───────────────────────── How it works ───────────────────────── -->
+<section class="section" id="how">
+  <div class="wrap">
+    <p class="kicker">How it works</p>
+    <h2 class="h2">From a password to a parity bit.</h2>
+    <p class="sub">Encryption first, so that what goes into the sound is indistinguishable from random bits. Then a frequency transform, and a tiny nudge to each coefficient.</p>
+
+    <ol class="flow">
+      <li class="flow__step">
+        <span class="flow__n">01</span>
+        <h3>Derive the key</h3>
+        <p><b>Argon2id</b> turns your password and a random salt into a 256-bit key. The parameters are stored, never the password.</p>
+        <code class="flow__chip">salt · m · t · p</code>
+      </li>
+      <li class="flow__step">
+        <span class="flow__n">02</span>
+        <h3>Encrypt &amp; authenticate</h3>
+        <p><b>AES-256-GCM</b> with a random nonce seals your data in an <code>FVCR</code> container. The header is authenticated too.</p>
+        <code class="flow__chip">FVCR · 72 bytes</code>
+      </li>
+      <li class="flow__step">
+        <span class="flow__n">03</span>
+        <h3>Frame it</h3>
+        <p>An <code>FVTP</code> v2 frame adds the signature, version, algorithm parameters, length and a CRC-32.</p>
+        <code class="flow__chip">FVTP · 20 bytes</code>
+      </li>
+      <li class="flow__step">
+        <span class="flow__n">04</span>
+        <h3>Go to frequencies</h3>
+        <p>Each channel is cut into blocks of <b>64 samples</b> and transformed by an orthonormal <b>DCT-II</b>.</p>
+        <code class="flow__chip">N = 64 · hop 64</code>
+      </li>
+      <li class="flow__step">
+        <span class="flow__n">05</span>
+        <h3>Quantize the parity</h3>
+        <p><b>QIM</b>: each of the 63 AC coefficients moves to the nearest multiple of <i>Q</i> whose parity equals the bit.</p>
+        <code class="flow__chip">Q = 16 (16-bit)</code>
+      </li>
+      <li class="flow__step">
+        <span class="flow__n">06</span>
+        <h3>Verify, then write</h3>
+        <p>Inverse DCT, rounding to integer PCM, then the payload is <b>read back</b> from those samples before the file is written.</p>
+        <code class="flow__chip">never truncated</code>
+      </li>
+    </ol>
+  </div>
+</section>
+
+<!-- ───────────────────────── Interactive demo ───────────────────────── -->
+<section class="section section--panel" id="demo">
+  <div class="wrap">
+    <p class="kicker">Interactive</p>
+    <h2 class="h2">The QIM lab.</h2>
+    <p class="sub">
+      Type a message and watch its bits go into the DCT coefficients of a
+      synthetic 16-bit signal, with the same embedding and extraction rule as
+      <code>freqveil</code>. This page skips the encryption so you can read the
+      bits; the real tool encrypts first.
+    </p>
+
+    <div class="lab" id="lab">
+      <div class="lab__controls">
+        <label class="field">
+          <span class="field__label">Message</span>
+          <input id="lab-msg" type="text" maxlength="24" value="Meet at 10pm" autocomplete="off" spellcheck="false">
+        </label>
+        <div class="field">
+          <span class="field__label" id="lab-q-label"><span>Step <i>Q</i></span></span>
+          <div class="seg" role="radiogroup" aria-labelledby="lab-q-label" id="lab-q">
+            <button type="button" role="radio" data-q="4">4</button>
+            <button type="button" role="radio" data-q="8">8</button>
+            <button type="button" role="radio" data-q="16" aria-checked="true">16</button>
+            <button type="button" role="radio" data-q="64">64</button>
+          </div>
+        </div>
+        <label class="field">
+          <span class="field__label">Added noise <output id="lab-noise-out">±0</output></span>
+          <input id="lab-noise" type="range" min="0" max="10" step="1" value="0">
+        </label>
+        <button class="btn btn--small" type="button" id="lab-reroll">New noise draw</button>
+      </div>
+
+      <div class="lab__grid">
+        <figure class="card card--viz">
+          <figcaption>
+            <span>Coefficients of block <b id="lab-block-n">1</b> / <b id="lab-block-total">2</b>, in units of <i>Q</i></span>
+            <span class="pager">
+              <button type="button" id="lab-prev" aria-label="Previous block">‹</button>
+              <button type="button" id="lab-next" aria-label="Next block">›</button>
+            </span>
+          </figcaption>
+          <canvas id="lab-ruler" height="220" aria-label="Each AC coefficient moved to a lattice point of the right parity"></canvas>
+          <div class="legend">
+            <span><i class="sw sw--0"></i>even multiple: bit 0</span>
+            <span><i class="sw sw--1"></i>odd multiple: bit 1</span>
+            <span><i class="sw sw--o"></i>original</span>
+            <span><i class="sw sw--e"></i>read back wrong</span>
+          </div>
+        </figure>
+
+        <figure class="card card--viz">
+          <figcaption><span>Samples of the same block: original, stego and <b>difference ×<span id="lab-gain">50</span></b></span></figcaption>
+          <canvas id="lab-wave" height="220" aria-label="Original and modified samples of the block, and their difference"></canvas>
+          <div class="legend">
+            <span><i class="sw sw--line-m"></i>original</span>
+            <span><i class="sw sw--line-a"></i>with hidden bits</span>
+            <span><i class="sw sw--1"></i>difference, amplified</span>
+          </div>
+        </figure>
+      </div>
+
+      <div class="lab__bits" id="lab-bits" aria-label="Embedded bits"></div>
+
+      <div class="lab__readout">
+        <div class="ro"><span class="ro__k">Embedded</span><span class="ro__v" id="lab-r-bits">–</span></div>
+        <div class="ro"><span class="ro__k">SNR, used blocks</span><span class="ro__v" id="lab-r-snr">–</span></div>
+        <div class="ro"><span class="ro__k">Largest sample change</span><span class="ro__v" id="lab-r-max">–</span></div>
+        <div class="ro"><span class="ro__k">Bit errors</span><span class="ro__v" id="lab-r-ber">–</span></div>
+        <div class="ro ro--wide"><span class="ro__k">Read back</span><span class="ro__v ro__msg" id="lab-r-msg">–</span></div>
+      </div>
+      <p class="lab__verdict" id="lab-verdict" role="status"></p>
+      <p class="caption">
+        Synthetic mono signal, computed in your browser. The numbers describe
+        this toy block, not real recordings. In <code>freqveil</code>, a single
+        wrong bit makes the CRC-32 or the GCM tag fail, so nothing is returned
+        rather than a corrupted message.
+      </p>
+    </div>
+  </div>
+</section>
+
+<!-- ───────────────────────── Robustness ───────────────────────── -->
+<section class="section" id="robustness">
+  <div class="wrap">
+    <p class="kicker">Robustness</p>
+    <h2 class="h2">Measured, not promised.</h2>
+    <p class="sub">
+      Bit error rate of the real version 2 chain after each transform, five
+      runs, mono and stereo. Fixed-step QIM is fragile and the table says so.
+      A BER near 0.5 is chance.
+    </p>
+
+    <div class="robust">
+      <div class="robust__col">
+        <h3 class="robust__head robust__head--ok">Payload recovered</h3>
+        <ul class="rlist">
+          <li><span>Additive noise, amplitude 1</span><b>BER 0</b></li>
+          <li><span>Cutting the end (4096 samples kept)</span><b>BER 0</b></li>
+        </ul>
+        <p class="robust__note">Light noise and a truncated end. Everything else on the right destroys it, even when the BER is small: there is no error correction yet.</p>
+      </div>
+      <div class="robust__col">
+        <h3 class="robust__head robust__head--ko">Payload lost</h3>
+        <ul class="rlist rlist--ko">
+          <li><span>Additive noise, amplitude 5</span><b>0.005–0.008</b></li>
+          <li><span>MP3 128 kbps, mono</span><b>0.030–0.054</b></li>
+          <li><span>Requantization to 12 bits</span><b>0.067–0.095</b></li>
+          <li><span>MP3 64 kbps, mono / stereo</span><b>0.23–0.44</b></li>
+          <li><span>Volume ×0.5 / ×2.0</span><b>0.27–0.36</b></li>
+          <li><span>MP3 128 kbps, stereo</span><b>0.35–0.39</b></li>
+          <li><span>Mono to stereo conversion</span><b>0.35–0.39</b></li>
+          <li><span>Cropping the start</span><b>0.38–0.43</b></li>
+          <li><span>Stereo to mono down-mix</span><b>0.42–0.44</b></li>
+          <li><span>Resampling ×0.5 / ×2.0</span><b>0.43–0.50</b></li>
+          <li><span>Requantization to 8 bits</span><b>0.47–0.52</b></li>
+        </ul>
+      </div>
+    </div>
+    <p class="caption">Ranges from <a href="{{ '/ALGORITHMS.html#measured-robustness' | relative_url }}">the measured robustness table</a>, reproducible with <code>cargo run --release --example robustness --features mp3</code>.</p>
+  </div>
+</section>
+
+<!-- ───────────────────────── Honest limits ───────────────────────── -->
+<section class="section section--tight">
+  <div class="wrap split">
+    <div class="callout callout--ok">
+      <h3>What it protects</h3>
+      <ul>
+        <li>The <b>content</b>: confidential and authenticated without the password.</li>
+        <li>Integrity: a wrong password and a modified file give the same error, never partial data.</li>
+        <li>Your files: a payload that does not fit is refused, and an existing output is never overwritten without <code>--force</code>.</li>
+      </ul>
+    </div>
+    <div class="callout callout--warn">
+      <h3>What it does not</h3>
+      <ul>
+        <li>The <b>presence</b> of data: the frame signature is in the clear, so anyone who knows <code>freqveil</code> can tell.</li>
+        <li>Lossy formats and edits: MP3, volume, resampling, cropping all erase the payload.</li>
+        <li>Perception: SNR measures sample error, not what you hear.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ───────────────────────── Docs ───────────────────────── -->
+<section class="section" id="docs">
+  <div class="wrap">
+    <p class="kicker">Learn</p>
+    <h2 class="h2">Read how it really works.</h2>
+    <div class="docs-grid">
+      {%- for d in site.doc_pages %}
+      <a class="doc-card{% if forloop.first %} doc-card--feature{% endif %}" href="{{ d.path | replace: '.md', '.html' | prepend: '/' | relative_url }}">
+        <span class="doc-card__label">{{ d.label }}</span>
+        <span class="doc-card__blurb">{{ d.blurb }}</span>
+        <span class="doc-card__arrow" aria-hidden="true">→</span>
+      </a>
+      {%- endfor %}
+      <a class="doc-card" href="https://docs.rs/freqveil">
+        <span class="doc-card__label">API on docs.rs</span>
+        <span class="doc-card__blurb">The library behind the CLI: audio, DSP, steganography, crypto, pipeline.</span>
+        <span class="doc-card__arrow" aria-hidden="true">↗</span>
+      </a>
+    </div>
+  </div>
+</section>
+
+<!-- ───────────────────────── FAQ ───────────────────────── -->
+<section class="section section--tight">
+  <div class="wrap faq">
+    <h2 class="h2">Common questions</h2>
+    <details>
+      <summary>Is the hidden message encrypted?</summary>
+      <p>Yes, with AES-256-GCM and a key derived from your password by Argon2id, before anything is embedded.</p>
+    </details>
+    <details>
+      <summary>Does it survive MP3 compression?</summary>
+      <p>No. This was measured: MP3, volume changes, resampling and cropping the start all erase the payload. Very small noise and cutting the end are survived.</p>
+    </details>
+    <details>
+      <summary>Can someone detect the hidden data?</summary>
+      <p>Yes, if they know freqveil: the frame signature is in the clear. The content stays confidential.</p>
+    </details>
+    <details>
+      <summary>Why WAV?</summary>
+      <p>Hiding bits in frequency coefficients needs exact samples. WAV PCM is lossless; lossy formats change the samples.</p>
+    </details>
+    <details>
+      <summary>Which WAV files are supported?</summary>
+      <p>Integer PCM, mono or stereo, 8, 16, 24 or 32 bits, any sample rate. IEEE float and more than two channels are refused.</p>
+    </details>
+  </div>
+</section>
