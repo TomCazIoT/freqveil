@@ -1,5 +1,5 @@
 use std::fs;
-use std::io::Write;
+use std::io::{self, ErrorKind, Write};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
@@ -31,12 +31,21 @@ fn run_with_password(command: &mut Command, password: &str) -> std::process::Out
         .expect("command should spawn");
     {
         let stdin = child.stdin.as_mut().expect("stdin should be available");
-        stdin
-            .write_all(password.as_bytes())
-            .expect("password should be written");
-        stdin.write_all(b"\n").expect("newline should be written");
+        match write_password(stdin, password) {
+            Ok(()) => {}
+            // The command may fail before reading standard input and close
+            // the pipe first. That is a legitimate outcome; the caller checks
+            // the exit status.
+            Err(error) if error.kind() == ErrorKind::BrokenPipe => {}
+            Err(error) => panic!("password should be written: {error}"),
+        }
     }
     child.wait_with_output().expect("command should finish")
+}
+
+fn write_password(stdin: &mut impl Write, password: &str) -> io::Result<()> {
+    stdin.write_all(password.as_bytes())?;
+    stdin.write_all(b"\n")
 }
 
 #[test]
